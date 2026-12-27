@@ -118,3 +118,8 @@ The cases are files, so any implementation can use them. `tests/exi1` has 54 str
 from EXIficient 1.0.7: Kilo reads them all and writes 52 with the same octets. The other
 two are where EXIficient departs from EXI 1.0. `tests/exi2` records what Kilo writes
 today. It has nothing to check it against yet; a second implementation would change that.
+
+## License
+
+`MIT OR Apache-2.0`, at your option: see [LICENSE-MIT](LICENSE-MIT) and
+[LICENSE-APACHE](LICENSE-APACHE).
