@@ -48,8 +48,12 @@ After `M` a path needs two numbers. A grammar that says so spends no bits on it:
 ```
 
 Text is exact. A number keeps its value and not its spelling, so `.5` comes back as
-`0.5`. One space between two numbers costs nothing. The writer refuses a value whose
+`0.5`. One space between two numbers is never written. The writer refuses a value whose
 numbers would run together: `1.0.5` would come back as `10.5`.
+
+There is never a choice of how to take a text to pieces. A state has each fixed text
+once at most, one number type, one other type and one end, and a fixed text goes before
+a type that would take it too. A grammar that breaks this is refused.
 
 The learner takes numbers this freely only in the SVG attributes listed in
 [learn.py](kilo/learn.py). Everywhere else a number has to come back as it was spelled,

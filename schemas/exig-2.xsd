@@ -186,7 +186,9 @@
 
   <xs:complexType name="Empty"/>
 
-  <!-- What may come next in a value. Without next, the state stays. -->
+  <!-- What may come next in a value. Without next, the state stays. A state has each
+       text once at most, and one piece that is a number, one that is not and one end. A
+       text goes before a piece that would take it too. -->
   <xs:complexType name="PieceState">
     <xs:choice maxOccurs="unbounded">
       <!-- This text, as it is. -->
@@ -199,8 +201,8 @@
           </xs:simpleContent>
         </xs:complexType>
       </xs:element>
-      <!-- A value of a simple type. A number straight after a number has one space
-           before it. -->
+      <!-- A value of a simple type. One space between two numbers is never
+           written. -->
       <xs:element name="piece">
         <xs:complexType>
           <xs:attribute name="type" type="xs:unsignedInt" use="required"/>

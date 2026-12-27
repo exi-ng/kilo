@@ -6,9 +6,13 @@ of a simple type, or the end. Only the choice that is left is written, so
 where a path must have a number, nothing but the number is.
 
 Text is exact, spaces included. A number keeps its value and not its
-spelling: `.5` comes back as `0.5`. A number straight after another has one
-space before it, which costs nothing. Any other text between two numbers is
-a piece, and the empty text is one: `10-5` is 10, "" and -5.
+spelling: `.5` comes back as `0.5`. One space between two numbers is never
+written. Any other text between them is a piece, and the empty text is one:
+`10-5` is 10, "" and -5.
+
+A state has each fixed text once at most, and one number type, one other
+type and one end. A fixed text goes before a type that would take it too. So
+there is one way at most to take a text to pieces, and no need to search.
 """
 
 import re
@@ -89,62 +93,54 @@ class PieceState:
 
     productions: list = field(default_factory=list)
 
+    def check(self):
+        kinds = [_kind(what) for what, _ in self.productions]
+        if len(set(kinds)) < len(kinds):
+            raise ValueError("a state with two ways to take one text")
+
+    def place(self, token):
+        """The place of the production for a token of `tokenize`, or for
+        None, the end. A fixed text goes before a type."""
+        kinds = [_kind(what) for what, _ in self.productions]
+        for kind in (token, {tuple: Number, str: Datatype}.get(type(token))):
+            if kind in kinds:
+                return kinds.index(kind)
+        raise ValueError(f"no place for {token!r}")
+
+
+def _kind(what):
+    """What a state may have one of: each text, a number, another type and
+    the end."""
+    if isinstance(what, Number):
+        return Number
+    return Datatype if isinstance(what, Datatype) else what
+
 
 class Pieces(Datatype):
     def __init__(self, states, exact):
         self.states = states
         self.exact = exact
+        for state in states:
+            state.check()
 
     def parse(self, text):
         """The pieces of `text`: for each, its place in its state, how many
-        places there are, its type and its value.
-
-        The first way through the states that fits, trying the productions
-        of a state in their order.
-        """
+        places there are, its type and its value."""
         tokens = tokenize(text, self.exact)
-        # A step: the state, the token to come, whether a number came last,
-        # the piece that led here and the step before.
-        steps = [(self.states[0], 0, False, None, None)]
-        seen = set()
-        while steps:
-            step = state, i, after_number, _, _ = steps.pop()
-            if (id(state), i, after_number) in seen:
-                continue
-            seen.add((id(state), i, after_number))
-            more = []
-            count = len(state.productions)
-            for n, (what, to) in enumerate(state.productions):
-                j = i
-                number = isinstance(what, Number)
-                if number and after_number:
-                    if tokens[i:i + 1] != [" "]:
-                        continue
-                    j += 1  # the space that goes without saying
-                token = tokens[j] if j < len(tokens) else None
-                try:
-                    type, value = fit(what, token)
-                except ValueError:
-                    continue
-                piece = n, count, type, value
-                if token is None:
-                    return self.checked(text, tokens, step, piece)
-                more.append((to, j + 1, number, piece, step))
-            steps += reversed(more)
-        raise ValueError("no way to take this text to pieces")
-
-    def checked(self, text, tokens, step, end):
-        """The pieces on the way to `step`, if they give the text back."""
-        pieces = [end]
-        while step[4]:
-            pieces.append(step[3])
-            step = step[4]
-        pieces.reverse()
-        back = join((write_number(*value), True) if isinstance(type, Number)
-                    else (value, False) for _, _, type, value in pieces[:-1])
-        if (back != text if self.exact
-                else tokenize(back, False) != tokens):
+        if tokenize("".join(map(spelled, tokens)), self.exact) != tokens:
             raise ValueError("numbers that would run together")
+        state = self.states[0]
+        pieces = []
+        for i, token in enumerate([*tokens, None]):
+            if goes_without_saying(tokens, i):
+                continue
+            n = state.place(token)
+            count = len(state.productions)
+            what, state = state.productions[n]
+            if isinstance(what, Datatype):
+                pieces.append((n, count, what, what.parse(spelled(token))))
+            else:
+                pieces.append((n, count, None, token))
         return pieces
 
     def put(self, out, pieces, tables, name):
@@ -170,19 +166,13 @@ class Pieces(Datatype):
                 yield what.get(inp, tables, name), isinstance(what, Number)
 
 
-def fit(what, token):
-    """The type and value of `token` as a piece, or `ValueError`."""
-    if what is None or isinstance(what, str):
-        if token != what:
-            raise ValueError("another text")
-        return None, token
-    if isinstance(what, Number):
-        if not isinstance(token, tuple):
-            raise ValueError("not a number")
-        return what, what.parse(write_number(*token))
-    if not isinstance(token, str):
-        raise ValueError("not text")
-    return what, what.parse(token)
+def goes_without_saying(tokens, i):
+    """Whether token `i` is one space between two numbers."""
+    return 0 < i < len(tokens) - 1 and tokens[i] == " "
+
+
+def spelled(token):
+    return token if isinstance(token, str) else write_number(*token)
 
 
 def tokenize(text, exact):

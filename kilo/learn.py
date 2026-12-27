@@ -13,7 +13,8 @@ from .bits import BitWriter
 from .datatypes import STRING
 from .exig import DRAFT_2, Node, grammars, tree_events
 from .names import XSD_TYPES, XSI_NIL, XSI_TYPE
-from .pieces import Number, Pieces, PieceState, tokenize
+from .pieces import (Number, Pieces, PieceState, goes_without_saying,
+                     tokenize)
 from .tables import SCHEMA, Tables
 
 # SVG attributes that hold numbers, where the spelling does not matter. In
@@ -276,7 +277,7 @@ def machines(token_lists):
     count = Counter(t for ts in token_lists for t in ts if isinstance(t, str))
     runs = [[_NUMBER if isinstance(t, tuple) else
              t if count[t] > 2 else _OTHER
-             for i, t in enumerate(ts) if not _goes_without_saying(ts, i)]
+             for i, t in enumerate(ts) if not goes_without_saying(ts, i)]
             for ts in token_lists]
     yield _states(runs, number, lambda state, piece: 0, 0)
 
@@ -302,11 +303,6 @@ def machines(token_lists):
     yield _states(runs, number, after, (None, 0))
 
 
-def _goes_without_saying(tokens, i):
-    """Whether token `i` is one space between two numbers."""
-    return tokens[i] == " " and 0 < i < len(tokens) - 1
-
-
 def _states(runs, number, after, first):
     """The states that `after` leads through."""
     states = {first: PieceState()}
@@ -321,13 +317,10 @@ def _states(runs, number, after, first):
             state = to
         productions[state][None] = None
 
-    # Texts first, as the first that fits is taken.
     kinds = {_NUMBER: number, _OTHER: STRING}
-    order = {_NUMBER: 1, _OTHER: 2, None: 3}
     for key, state in states.items():
-        found = sorted(productions[key], key=lambda p: order.get(p, 0))
-        state.productions = [(kinds.get(p, p), productions[key][p])
-                             for p in found]
+        state.productions = [(kinds.get(piece, piece), to)
+                             for piece, to in productions[key].items()]
     return list(states.values())
 
 

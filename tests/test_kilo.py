@@ -16,6 +16,7 @@ sys.path.insert(0, str(HERE.parent))
 from kilo import (Options, decode, encode, encode_1, exig, read_exig,
                   read_xml, write_xml)
 from kilo.codec import EncodeError
+from kilo.datatypes import BOOLEAN, STRING
 from kilo.learn import NUMERIC, learn, uses_xsi
 from kilo.names import QValue
 from kilo.pieces import Number, Pieces, PieceState, tokenize
@@ -165,6 +166,20 @@ class TypedText(unittest.TestCase):
         # As 1 and 0.5 this would come back as 10.5.
         with self.assertRaises(ValueError):
             self.back("1.0.5")
+
+    def test_a_state_with_two_ways_is_refused(self):
+        state = PieceState()
+        for two in ([Number(1, True), Number(3, True)], ["M", "M"],
+                    [STRING, BOOLEAN], [None, None]):
+            state.productions = [(what, state) for what in two]
+            with self.subTest(two), self.assertRaises(ValueError):
+                Pieces([state], exact=False)
+
+    def test_a_fixed_text_goes_before_a_type(self):
+        state = PieceState()
+        state.productions = [(STRING, state), ("M", state), (None, None)]
+        places = [n for n, *_ in Pieces([state], exact=False).parse("M")]
+        self.assertEqual(places, [1, 2])
 
     def test_exact(self):
         self.assertEqual(self.back("0.5 7", exact=True), "0.5 7")
