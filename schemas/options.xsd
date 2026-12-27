@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The EXI options document (EXI 1.0 Appendix C). EXI 2 calls schemaId grammarId;
+     the codes are the same.
+     Restrictions that restrict nothing keep xsi:type out, as in the W3C schema. -->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns="http://www.w3.org/2009/exi"
+           targetNamespace="http://www.w3.org/2009/exi" elementFormDefault="qualified">
+  <xs:element name="header">
+    <xs:complexType><xs:sequence>
+      <xs:element name="lesscommon" minOccurs="0">
+        <xs:complexType><xs:sequence>
+          <xs:element name="uncommon" minOccurs="0">
+            <xs:complexType><xs:sequence>
+              <xs:any namespace="##other" minOccurs="0" maxOccurs="unbounded" processContents="skip"/>
+              <xs:element name="alignment" minOccurs="0">
+                <xs:complexType><xs:choice>
+                  <xs:element name="byte"><xs:complexType/></xs:element>
+                  <xs:element name="pre-compress"><xs:complexType/></xs:element>
+                </xs:choice></xs:complexType>
+              </xs:element>
+              <xs:element name="selfContained" minOccurs="0"><xs:complexType/></xs:element>
+              <xs:element name="valueMaxLength" minOccurs="0">
+                <xs:simpleType><xs:restriction base="xs:unsignedInt"/></xs:simpleType>
+              </xs:element>
+              <xs:element name="valuePartitionCapacity" minOccurs="0">
+                <xs:simpleType><xs:restriction base="xs:unsignedInt"/></xs:simpleType>
+              </xs:element>
+              <xs:element name="datatypeRepresentationMap" minOccurs="0" maxOccurs="unbounded">
+                <xs:complexType><xs:sequence>
+                  <xs:any namespace="##other" processContents="skip"/>
+                  <xs:any processContents="skip"/>
+                </xs:sequence></xs:complexType>
+              </xs:element>
+            </xs:sequence></xs:complexType>
+          </xs:element>
+          <xs:element name="preserve" minOccurs="0">
+            <xs:complexType><xs:sequence>
+              <xs:element name="dtd" minOccurs="0"><xs:complexType/></xs:element>
+              <xs:element name="prefixes" minOccurs="0"><xs:complexType/></xs:element>
+              <xs:element name="lexicalValues" minOccurs="0"><xs:complexType/></xs:element>
+              <xs:element name="comments" minOccurs="0"><xs:complexType/></xs:element>
+              <xs:element name="pis" minOccurs="0"><xs:complexType/></xs:element>
+            </xs:sequence></xs:complexType>
+          </xs:element>
+          <xs:element name="blockSize" minOccurs="0">
+            <xs:simpleType><xs:restriction base="xs:unsignedInt">
+              <xs:minInclusive value="1"/>
+            </xs:restriction></xs:simpleType>
+          </xs:element>
+        </xs:sequence></xs:complexType>
+      </xs:element>
+      <xs:element name="common" minOccurs="0">
+        <xs:complexType><xs:sequence>
+          <xs:element name="compression" minOccurs="0"><xs:complexType/></xs:element>
+          <xs:element name="fragment" minOccurs="0"><xs:complexType/></xs:element>
+          <xs:element name="schemaId" minOccurs="0" nillable="true">
+                <xs:simpleType><xs:restriction base="xs:string"/></xs:simpleType>
+              </xs:element>
+        </xs:sequence></xs:complexType>
+      </xs:element>
+      <xs:element name="strict" minOccurs="0"><xs:complexType/></xs:element>
+    </xs:sequence></xs:complexType>
+  </xs:element>
+</xs:schema>

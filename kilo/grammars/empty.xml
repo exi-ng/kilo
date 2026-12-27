@@ -1,0 +1,5 @@
+<?xml version="1.0"?>
+<!-- The XML Schema built-in types and nothing else: schemaId "". -->
+<grammars xmlns="urn:exig:draft-2" builtinTypes="true">
+  <strings/><simpleTypes/><elementSets/><attributes/><types/><elements/>
+</grammars>

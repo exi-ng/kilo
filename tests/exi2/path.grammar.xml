@@ -1,0 +1,39 @@
+<?xml version="1.0"?>
+<!-- Typed text by hand: M and L each take two numbers, so nothing says that they
+     are numbers, or how many. -->
+<grammars xmlns="urn:exig:draft-2" builtinTypes="true">
+  <strings>
+    <uri value=""><local>d</local><local>id</local><local>viewBox</local></uri>
+    <uri value="http://www.w3.org/2000/svg"><local>path</local><local>svg</local></uri>
+  </strings>
+  <simpleTypes>
+    <number places="2" signed="true"/>
+    <pieces>
+      <state><piece type="46"/><end/></state>
+    </pieces>
+    <pieces>
+      <state><text next="1">M </text><text next="1">M</text></state>
+      <state><piece type="46" next="2"/></state>
+      <state><text next="3"></text><piece type="46" next="4"/></state>
+      <state><piece type="46" next="4"/></state>
+      <state><text next="1"> L </text><text next="5"> z</text><end/></state>
+      <state><end/></state>
+    </pieces>
+  </simpleTypes>
+  <elementSets/>
+  <attributes>
+    <attribute uri="0" local="0" type="48" required="true"/>
+    <attribute uri="0" local="1" type="39" required="true"/>
+    <attribute uri="0" local="2" type="47" required="true"/>
+  </attributes>
+  <types>
+    <type><attributes>2</attributes>
+      <content><state><se element="1"/><ee/></state></content></type>
+    <type><attributes>0 1</attributes><empty/></type>
+  </types>
+  <elements>
+    <element uri="4" local="1" type="46"/>
+    <element uri="4" local="0" type="47"/>
+  </elements>
+  <global>0</global>
+</grammars>

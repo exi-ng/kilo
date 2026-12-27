@@ -1,0 +1,6 @@
+# EXI 2 as Kilo writes it today: a record of the proposal, not a standard.
+# name	options	input	grammar
+empty	-	empty.xml	builtin
+reading	strict	reading.xml	reading.grammar.xml
+loose	comments	loose.xml	reading.grammar.xml
+path	strict	path.xml	path.grammar.xml
