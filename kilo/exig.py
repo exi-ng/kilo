@@ -17,23 +17,17 @@ from .grammar import AT, SE, Element, Grammars, Production, State, Type
 from .names import XSD, XSD_TYPES, Event, QName
 from .pieces import Number, Pieces, PieceState
 from .tables import SCHEMA
+from .xmltext import read_xml
 
 DRAFT_1 = "urn:exig:draft-1"
 DRAFT_2 = "urn:exig:draft-2"
 
-# The base of each built-in type that is not derived from anySimpleType.
-_BASES = {
-    "anySimpleType": "anyType", "normalizedString": "string",
-    "token": "normalizedString", "language": "token", "Name": "token",
-    "NMTOKEN": "token", "NCName": "Name", "ID": "NCName", "IDREF": "NCName",
-    "ENTITY": "NCName", "integer": "decimal", "long": "integer",
-    "nonPositiveInteger": "integer", "nonNegativeInteger": "integer",
-    "negativeInteger": "nonPositiveInteger", "int": "long", "short": "int",
-    "byte": "short", "unsignedLong": "nonNegativeInteger",
-    "positiveInteger": "nonNegativeInteger", "unsignedInt": "unsignedLong",
-    "unsignedShort": "unsignedInt", "unsignedByte": "unsignedShort",
-}
-_CASTABLE = {*_BASES.values(), "anySimpleType"}
+# The built-in types others derive from, which xsi:type can replace.
+_CASTABLE = set("""
+    anyType anySimpleType string normalizedString token Name NCName decimal
+    integer nonPositiveInteger nonNegativeInteger long int short unsignedLong
+    unsignedInt unsignedShort
+""".split())
 
 
 @dataclass
@@ -75,6 +69,18 @@ def tree(events):
     return top.children[0]
 
 
+def tree_events(node, uri):
+    """The events of an element, whose names are all in `uri`."""
+    yield Event("SE", QName(uri, node.tag))
+    for name, value in node.attributes.items():
+        yield Event("AT", QName("", name), value)
+    if node.text:
+        yield Event("CH", value=node.text)
+    for child in node:
+        yield from tree_events(child, uri)
+    yield Event("EE")
+
+
 def grammars(events):
     """The grammars an EXIG document gives.
 
@@ -95,7 +101,6 @@ def grammars(events):
 @cache
 def shipped(name):
     """One of the grammars Kilo comes with: exig-1, exig-2 or options."""
-    from .xmltext import read_xml
     file = resources.files(__package__) / "grammars" / f"{name}.xml"
     return grammars(read_xml(file.read_bytes(), trim=True))
 

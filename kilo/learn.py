@@ -6,14 +6,13 @@ each attribute and text it tries a few types, and takes the one that costs
 the fewest bits, counting the type itself.
 """
 
-import re
 from collections import Counter, defaultdict
 from math import gcd, inf
 
 from .bits import BitWriter
-from .datatypes import STRING, BoundedInteger, Enumeration, builtin
-from .exig import DRAFT_2, Node, grammars
-from .names import XSD_TYPES, XSI_NIL, XSI_TYPE, Event, QName
+from .datatypes import STRING
+from .exig import DRAFT_2, Node, grammars, tree_events
+from .names import XSD_TYPES, XSI_NIL, XSI_TYPE
 from .pieces import Number, Pieces, PieceState, tokenize
 from .tables import SCHEMA, Tables
 
@@ -27,9 +26,9 @@ NUMERIC = frozenset("""
 TEXT = ""  # stands for text among an element's children
 
 
-def learn(events, *, typed=True, numeric=NUMERIC):
+def learn(events, *, typed=True):
     """Grammars for a document. Without `typed`, every value is a string."""
-    return grammars(_events(_Document(events, typed, numeric).node))
+    return grammars(tree_events(_Document(events, typed).node, DRAFT_2))
 
 
 def uses_xsi(events):
@@ -48,9 +47,8 @@ class _Document:
     """The EXIG document. Things are numbered as a walk from the document
     element first meets them, which is EXIG's canonical order."""
 
-    def __init__(self, events, typed, numeric):
+    def __init__(self, events, typed):
         self.typed = typed
-        self.numeric = numeric
         self.seen = defaultdict(_Element)
         self.values = defaultdict(list)
         root = self.observe(events)
@@ -187,7 +185,7 @@ class _Document:
         an element: ``(element, TEXT)``."""
         if name not in self.value_types:
             values = self.values[name]
-            exact = name[1] == TEXT or name.local not in self.numeric
+            exact = name[1] == TEXT or name.local not in NUMERIC
             best = STRING
             if self.typed:
                 best = min(candidates(values, exact),
@@ -207,70 +205,40 @@ class _Document:
         return len(XSD_TYPES) + self.simple.index(node)
 
     def description(self, type):
-        """A datatype as EXIG has it: a number if built in, else a node."""
-        match type:
-            case Number():
-                signed = {"signed": "true"} if type.signed else {}
-                return Node("number", {"places": str(type.places), **signed})
-            case Enumeration():
-                return Node("enumeration", {"base": str(_STRING)},
-                            [Node("value", text=v) for v in type.values])
-            case BoundedInteger():
-                return Node("boundedInteger", {"minInclusive": str(type.low),
-                                               "maxInclusive": str(type.high)})
-            case Pieces():
-                exact = {"exact": "true"} if type.exact else {}
-                return Node("pieces", exact, [
-                    Node("state", children=[
-                        self.piece(type.states, i, what, to)
-                        for what, to in state.productions])
-                    for i, state in enumerate(type.states)])
-        return next(i for i, n in enumerate(XSD_TYPES)
-                    if builtin(n) is type and n in _PLAIN)
+        """A datatype as EXIG has it: a node, or the number of a built-in."""
+        if type is STRING:
+            return XSD_TYPES.index("string")
+        if isinstance(type, Number):
+            signed = {"signed": "true"} if type.signed else {}
+            return Node("number", {"places": str(type.places), **signed})
+        return Node("pieces", {"exact": "true"} if type.exact else {}, [
+            Node("state", children=[self.piece(type.states, state, what, to)
+                                    for what, to in state.productions])
+            for state in type.states])
 
-    def piece(self, states, i, what, to):
+    def piece(self, states, state, what, to):
         if what is None:
             return Node("end")
-        n = states.index(to)
-        following = {} if n == i else {"next": str(n)}
+        following = {} if to is state else {"next": str(states.index(to))}
         if isinstance(what, str):
             return Node("text", following, text=what)
         return Node("piece", {"type": self.description(what), **following})
 
 
-_STRING = XSD_TYPES.index("string")
-_PLAIN = ("string", "integer", "nonNegativeInteger", "boolean")
-
-
 def candidates(values, exact):
-    """Datatypes that hold all of `values`."""
+    """Datatypes that may hold all of `values`."""
     yield STRING
-    different = sorted(set(values))
-    if len(different) <= 256:
-        yield Enumeration(different, STRING)
-    if not exact:
-        if all(re.fullmatch(r"\S+", v) for v in values):
-            numbers = [tokenize(v, False) for v in values]
-            if all(len(t) == 1 and isinstance(t[0], tuple) for t in numbers):
-                yield _number(numbers)
-    elif all(re.fullmatch(r"0|-?[1-9][0-9]*", v) for v in different):
-        whole = [int(v) for v in different]
-        yield builtin("integer" if min(whole) < 0 else "nonNegativeInteger")
-        if max(whole) - min(whole) < 4096:
-            yield BoundedInteger(min(whole), max(whole))
-    if set(different) <= {"true", "false"}:
-        yield builtin("boolean")
-    tokens = [tokenize(v, exact) for v in values]
-    if any(isinstance(t, tuple) for ts in tokens for t in ts):
-        for states in machines(tokens):
+    token_lists = [tokenize(v, exact) for v in values]
+    if all(len(ts) == 1 and isinstance(ts[0], tuple) for ts in token_lists):
+        yield _number(token_lists)
+    elif any(isinstance(t, tuple) for ts in token_lists for t in ts):
+        for states in machines(token_lists):
             yield Pieces(states, exact)
-        if exact and all(len(t) == 1 and isinstance(t[0], tuple)
-                         for t in tokens):
-            yield _number(tokens)
 
 
-def _number(tokens):
-    numbers = [t for ts in tokens for t in ts if isinstance(t, tuple)]
+def _number(token_lists):
+    """The narrowest type for the numbers in `token_lists`."""
+    numbers = [t for ts in token_lists for t in ts if isinstance(t, tuple)]
     return Number(max(places for _, places in numbers),
                   any(value < 0 for value, _ in numbers))
 
@@ -306,94 +274,62 @@ def machines(token_lists):
     and one for each place after each text."""
     number = _number(token_lists)
     count = Counter(t for ts in token_lists for t in ts if isinstance(t, str))
-    runs = [_spaces_out([t if isinstance(t, str) and count[t] > 2 else
-                         _OTHER if isinstance(t, str) else _NUMBER
-                         for t in ts]) for ts in token_lists]
-    yield _states(runs, number, lambda state, run, i: 0, 0)
+    runs = [[_NUMBER if isinstance(t, tuple) else
+             t if count[t] > 2 else _OTHER
+             for i, t in enumerate(ts) if not _goes_without_saying(ts, i)]
+            for ts in token_lists]
+    yield _states(runs, number, lambda state, piece: 0, 0)
 
-    # A text with a letter in it is a command, and so is any before the
-    # first number. It takes `period` numbers, or that many again.
-    total = defaultdict(set)
+    # A text takes `period` numbers, or that many again: 2 after " M ".
+    counts = defaultdict(set)
     for run in runs:
-        command = n = 0
-        for i, piece in enumerate(run):
+        text, n = None, 0
+        for piece in run:
             if piece is _NUMBER:
                 n += 1
-            elif not _separates(run, i):
-                total[command].add(n)
-                command, n = piece, 0
-        total[command].add(n)
-    period = {command: gcd(*ns) for command, ns in total.items()}
+            else:
+                counts[text].add(n)
+                text, n = piece, 0
+        counts[text].add(n)
+    period = {text: gcd(*ns) for text, ns in counts.items()}
 
-    def after(state, run, i):
-        command, n, _ = state
-        if run[i] is _NUMBER:
-            return command, n % period[command] + 1, False
-        if _separates(run, i):
-            return command, n, True
-        return run[i], 0, False
+    def after(state, piece):
+        text, n = state
+        if piece is _NUMBER:
+            return text, n % period[text] + 1
+        return piece, 0
 
-    yield _states(runs, number, after, (0, 0, False))
+    yield _states(runs, number, after, (None, 0))
 
 
-def _spaces_out(run):
-    """`run` without the spaces between numbers, which go without saying."""
-    return [p for i, p in enumerate(run)
-            if not (p == " " and _separates(run, i))]
-
-
-def _separates(run, i):
-    """Whether piece `i` stands between two numbers and has no letters."""
-    return (0 < i < len(run) - 1 and run[i - 1] is run[i + 1] is _NUMBER
-            and (run[i] is _OTHER or not re.search("[A-Za-z]", run[i])))
+def _goes_without_saying(tokens, i):
+    """Whether token `i` is one space between two numbers."""
+    return tokens[i] == " " and 0 < i < len(tokens) - 1
 
 
 def _states(runs, number, after, first):
-    """The states `after` leads through, as few as do the same."""
-    found = {first: {}}
+    """The states that `after` leads through."""
+    states = {first: PieceState()}
+    productions = {first: {}}
     for run in runs:
         state = first
-        for i, piece in enumerate(run):
-            to = after(state, run, i)
-            found[state][piece] = to
-            found.setdefault(to, {})
+        for piece in run:
+            to = after(state, piece)
+            states.setdefault(to, PieceState())
+            productions.setdefault(to, {})
+            productions[state][piece] = states[to]
             state = to
-        found[state][None] = None
+        productions[state][None] = None
 
-    # States are the same until something tells them apart.
-    group = dict.fromkeys(found, 0) | {None: None}
-    while True:
-        looks = {
-            s: (group[s], frozenset((p, group[to]) for p, to in ps.items()))
-            for s, ps in found.items()}
-        different = dict.fromkeys(looks.values())
-        numbers = {look: i for i, look in enumerate(different)}
-        new = {s: numbers[look] for s, look in looks.items()} | {None: None}
-        if len(numbers) == len(set(group.values())) - 1:
-            break
-        group = new
-
-    states = [PieceState() for _ in numbers]
+    # Texts first, as the first that fits is taken.
     kinds = {_NUMBER: number, _OTHER: STRING}
     order = {_NUMBER: 1, _OTHER: 2, None: 3}
-    for s, ps in reversed(found.items()):
-        states[group[s]].productions = [
-            (kinds.get(p, p), states[group[to]] if to is not None else None)
-            for p, to in sorted(ps.items(), key=lambda x: (
-                order.get(x[0], 0), str(x[0])))]
-    return states
+    for key, state in states.items():
+        found = sorted(productions[key], key=lambda p: order.get(p, 0))
+        state.productions = [(kinds.get(p, p), productions[key][p])
+                             for p in found]
+    return list(states.values())
 
 
 def _list(tag, numbers):
     return Node(tag, text=" ".join(map(str, numbers)))
-
-
-def _events(node):
-    yield Event("SE", QName(DRAFT_2, node.tag))
-    for name, value in node.attributes.items():
-        yield Event("AT", QName("", name), value)
-    if node.text:
-        yield Event("CH", value=node.text)
-    for child in node:
-        yield from _events(child)
-    yield Event("EE")

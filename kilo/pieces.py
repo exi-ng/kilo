@@ -15,7 +15,8 @@ import re
 from dataclasses import dataclass, field
 
 from .bits import width
-from .datatypes import SPACE, Datatype, Decimal
+from .datatypes import Datatype, Decimal
+from .names import SPACE
 
 NUMBER = re.compile(r"[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
 

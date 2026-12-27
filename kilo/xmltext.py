@@ -3,9 +3,8 @@
 from xml.parsers import expat
 from xml.sax.saxutils import escape, quoteattr
 
-from .names import XML, XSD, XSI, XSI_TYPE, Event, QName, QValue
+from .names import SPACE, XML, XSD, XSI, XSI_TYPE, Event, QName, QValue
 
-SPACE = " \t\n\r"
 # Prefixes for names that arrive without one.
 KNOWN = {
     XML: "xml", XSI: "xsi", XSD: "xs", "http://www.w3.org/1999/xlink": "xlink",

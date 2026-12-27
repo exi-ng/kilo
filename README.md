@@ -65,9 +65,9 @@ of the text.
 | Files | Strings only | Typed text | of which grammar | gzip, to compare |
 |---|---|---|---|---|
 | Under 3 KB (100) | 87% | 67% | 23% | 48% |
-| 3 to 40 KB (60) | 63% | 40% | 13% | 28% |
-| Over 40 KB (20) | 56% | 36% | 3% | 23% |
-| All | 58% | 38% | 6% | 25% |
+| 3 to 40 KB (60) | 63% | 41% | 13% | 28% |
+| Over 40 KB (20) | 56% | 37% | 2% | 23% |
+| All | 58% | 39% | 4% | 25% |
 
 ## What is settled and what is not
 
@@ -105,8 +105,9 @@ and [tools/grammars.sh](tools/grammars.sh) uses it for Kilo's own grammars.
 | `pieces.py` | Typed text |
 | `grammar.py` | Grammars and event codes |
 | `exig.py` | EXIG documents to grammars |
-| `options.py` | The header |
-| `codec.py` | Events to octets and back |
+| `options.py` | The options of a stream |
+| `codec.py` | Events to EXI bodies and back |
+| `stream.py` | Whole streams: header, grammar, document |
 | `xmltext.py` | XML text to events and back |
 | `learn.py` | A grammar from one document |
 

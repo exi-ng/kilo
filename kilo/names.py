@@ -2,6 +2,7 @@
 
 from typing import NamedTuple
 
+SPACE = " \t\n\r"
 XML = "http://www.w3.org/XML/1998/namespace"
 XSI = "http://www.w3.org/2001/XMLSchema-instance"
 XSD = "http://www.w3.org/2001/XMLSchema"

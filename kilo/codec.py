@@ -1,13 +1,12 @@
-"""Encoding and decoding EXI bodies and whole streams."""
+"""Events to EXI bodies, and back."""
 
 from collections import ChainMap
 
-from . import exig
-from .bits import BitWriter, ByteReader, width
-from .datatypes import NAME, SPACE, STRING, String
+from .bits import width
+from .datatypes import NAME, STRING, String
 from .grammar import BuiltinElement, Place, document, document_end, walk
-from .names import XSI_NIL, XSI_TYPE, Event, QName, QValue
-from .options import Options, Unsupported, get_header, put_header
+from .names import SPACE, XSI_NIL, XSI_TYPE, Event, QName, QValue
+from .options import Unsupported
 from .tables import Tables
 
 
@@ -48,7 +47,6 @@ class State:
         self.frames = []
         self.builtins = {}
         self.no_scope = ChainMap()
-        self.cache = {}
 
     def codes(self):
         """The event codes at this point, as a tree."""
@@ -58,11 +56,7 @@ class State:
         if frame.place is None:
             grammar = frame.builtin
             return grammar.content if frame.in_content else grammar.start
-        p = frame.place
-        key = p.type, p.state, p.nillable, p.tag, p.fresh, p.empty
-        if key not in self.cache:
-            self.cache[key] = p.codes(self.options)
-        return self.cache[key]
+        return frame.place.codes(self.options)
 
     def value_type(self, p, name):
         """The datatype of a value, by its production and its name."""
@@ -292,64 +286,3 @@ def encode_body(out, events, grammars, options):
 
 def decode_body(inp, grammars, options):
     return list(Decoder(inp, grammars, options).events())
-
-
-def encode(events, grammars, options=Options()):
-    """An EXI 2 stream: a header, the grammar, and the document.
-
-    The grammar is an EXIG document, strict, in grammar 0. It starts and
-    ends at an octet, so that it can be hashed, cut out or kept.
-    """
-    out = BitWriter()
-    put_header(out, 2, None if options == Options() else options)
-    out.align()
-    encode_body(out, grammars.document, exig.shipped("exig-2"),
-                Options(strict=True))
-    out.align()
-    encode_body(out, events, grammars, options)
-    out.align()
-    return bytes(out.octets)
-
-
-def encode_1(events, grammars=None, options=Options(), *, bare=False):
-    """An EXI 1.0 stream. A `bare` one does not carry its options."""
-    out = BitWriter()
-    put_header(out, 1, None if bare else options)
-    encode_body(out, events, grammars, options)
-    out.align()
-    return bytes(out.octets)
-
-
-def decode(octets, grammars=None, options=None):
-    """The events of an EXI 1 or EXI 2 stream.
-
-    An EXI 1 stream needs the grammars and options it was made with, where
-    its header does not give them.
-    """
-    return open_stream(octets, grammars, options).events()
-
-
-def open_stream(octets, grammars=None, options=None):
-    """The `Decoder` of a stream, at the start of its document."""
-    version, sent, inp = get_header(octets)
-    options = sent or options or Options()
-    if version == 2:
-        if options.grammar_id is not None:
-            raise Unsupported("an EXI 2 stream that names its grammar")
-        inp.align()
-        grammars = exig.grammars(decode_body(
-            inp, exig.shipped("exig-2"), Options(strict=True)))
-        inp.align()
-    elif options.grammar_id == "" and grammars is None:
-        grammars = exig.shipped("empty")
-    if options.byte_aligned:
-        if version == 2:
-            raise Unsupported("byte-aligned EXI 2")
-        inp.align()
-        inp = ByteReader(octets, inp.position)
-    return Decoder(inp, grammars, options)
-
-
-def read_exig(octets):
-    """The grammars of an `.exig` file."""
-    return exig.grammars(decode(octets, exig.shipped("exig-1")))

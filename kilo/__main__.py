@@ -4,10 +4,10 @@ import argparse
 import sys
 from dataclasses import asdict
 
-from . import codec, exig
+from . import codec, exig, stream
 from .bits import BitWriter
 from .learn import learn, uses_xsi
-from .options import Options, Unsupported, get_header
+from .options import Options, Unsupported
 from .xmltext import read_xml, write_xml
 
 
@@ -67,7 +67,7 @@ def given(path):
     octets = read(path)
     if octets.lstrip()[:1] == b"<":
         return exig.grammars(read_xml(octets, trim=True))
-    return codec.read_exig(octets)
+    return stream.read_exig(octets)
 
 
 def encode(args, octets):
@@ -82,36 +82,36 @@ def encode(args, octets):
     loose = (args.loose or args.no_schema or args.comments or args.pis
              or args.prefixes
              or not args.grammar and uses_xsi(events))
-    return codec.encode(events, grammars, Options(
+    return stream.encode(events, grammars, Options(
         strict=not loose, comments=args.comments, pis=args.pis,
         prefixes=args.prefixes))
 
 
 def decode(args, octets):
     grammars = given(args.grammar) if args.grammar else None
-    return write_xml(codec.decode(octets, grammars))
+    return write_xml(stream.decode(octets, grammars))
 
 
 def grammar(args, octets):
-    if get_header(octets)[0] == 1:
-        grammars = codec.read_exig(octets)
+    if stream.get_header(octets)[0] == 1:
+        grammars = stream.read_exig(octets)
     else:
-        grammars = codec.open_stream(octets).grammars
+        grammars = stream.open_stream(octets).grammars
     return write_xml(grammars.document)
 
 
 def info(args, octets):
-    stream = codec.open_stream(octets)
-    version, options, _ = get_header(octets)
+    opened = stream.open_stream(octets)
+    version, options, _ = stream.get_header(octets)
     chosen = [f"{name}={value}"
               for name, value in asdict(options or Options()).items()
               if value not in (None, False)]
     lines = [f"version    {version}",
              f"options    {' '.join(chosen) or 'default'}"]
     if version == 2:
-        start = stream.inp.position // 8
+        start = opened.inp.position // 8
         out = BitWriter()
-        codec.encode_body(out, stream.grammars.document,
+        codec.encode_body(out, opened.grammars.document,
                           exig.shipped("exig-2"), Options(strict=True))
         out.align()
         lines += [f"header     {start - len(out.octets)} octets",

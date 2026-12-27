@@ -11,9 +11,7 @@ import base64
 import re
 
 from .bits import width
-from .names import QValue
-
-SPACE = " \t\n\r"
+from .names import SPACE, QValue
 
 
 class Datatype:
