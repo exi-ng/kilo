@@ -37,14 +37,22 @@ class Connection:
 
     def __init__(self, ws):
         self.ws = ws
+        self._sending = asyncio.Lock()
         self.out = bytearray()
         self.writer = StreamWriter(self.out.extend)
         self.reader = StreamReader()
 
     async def send(self, xml):
-        self.writer.document(read_xml(xml))
-        await self.ws.send_bytes(bytes(self.out))
-        self.out.clear()
+        try:
+            events = read_xml(xml)
+        except (ExpatError, UnicodeError) as error:
+            raise ValueError("invalid XML 1.0 stanza") from error
+        async with self._sending:
+            self.writer.document(events)
+            # The socket may accept the bytes before cancellation reaches us.
+            data = bytes(self.out)
+            self.out.clear()
+            await self.ws.send_bytes(data)
 
     async def open(self, domain):
         await self.send(f'<open xmlns="{FRAMING}" to={quoteattr(domain)} '

@@ -59,7 +59,7 @@ def _xml(events):
 
 
 def _channel(name):
-    local = name.removesuffix("@" + SERVICE)
+    local = name.lower().removesuffix("@" + SERVICE)
     if not local or any(c in local for c in "@/") or any(c.isspace() for c in local):
         raise ValueError(f"expected a channel name or bare channel JID on {SERVICE}")
     return f"{local}@{SERVICE}"
@@ -106,6 +106,21 @@ class Mix:
         finally:
             self.pending.pop(token, None)
 
+    async def _answer_iq(self, stanza):
+        sender = stanza.get("from")
+        to = f" to={quoteattr(sender)}" if sender else ""
+        token = quoteattr(stanza.get("id", ""))
+        if (stanza.get("type") == "get" and len(stanza) == 1
+                and stanza[0].tag == "{urn:xmpp:ping}ping"):
+            kind, payload = "result", ""
+        else:
+            kind = "error"
+            payload = ('<error type="cancel">'
+                       '<service-unavailable xmlns="urn:ietf:params:xml:ns:xmpp-stanzas"/>'
+                       '</error>')
+        await self.conn.send(f'<iq xmlns="{CLIENT}" type="{kind}" id={token}{to}>'
+                             f'{payload}</iq>')
+
     async def _read(self):
         try:
             while True:
@@ -114,9 +129,12 @@ class Mix:
                     return
                 if stanza.tag == "{http://etherx.jabber.org/streams}error":
                     raise ProtocolError("XMPP stream error")
-                sender = stanza.get("from", "").split("/")[0]
+                sender = stanza.get("from", "").split("/")[0].lower()
                 token = stanza.get("id")
                 kind = stanza.get("type")
+                if stanza.tag == f"{{{CLIENT}}}iq" and kind in ("get", "set"):
+                    await self._answer_iq(stanza)
+                    continue
                 message = stanza.tag == f"{{{CLIENT}}}message"
                 if message and kind == "groupchat":
                     if not sender.endswith("@" + SERVICE):
@@ -154,8 +172,8 @@ class Mix:
 
     async def channels(self):
         iq = await self._request(SERVICE, "get", f'<query xmlns="{DISCO}"/>')
-        return [item.get("jid") for item in iq.findall(f"{{{DISCO}}}query/{{{DISCO}}}item")
-                if item.get("jid", "").endswith("@" + SERVICE)]
+        return [item.get("jid").lower() for item in iq.findall(f"{{{DISCO}}}query/{{{DISCO}}}item")
+                if item.get("jid", "").lower().endswith("@" + SERVICE)]
 
     async def join(self, channel, nick):
         payload = (f'<join xmlns="{CORE}"><subscribe node="{NODES}messages"/>'
@@ -204,6 +222,7 @@ class Mix:
 
 @asynccontextmanager
 async def _session(conn, jid, password, timeout):
+    jid = jid.lower()
     user, _, domain = jid.partition("@")
     if not user or domain != DOMAIN or not password or "\0" in user + password:
         raise ValueError(f"expected an account@{DOMAIN} and a password")
@@ -225,7 +244,8 @@ async def _session(conn, jid, password, timeout):
         reply = await client._request(None, "set",
                                       f'<bind xmlns="{BIND}"><resource>kilo</resource></bind>')
         client.jid = reply.findtext(f"{{{BIND}}}bind/{{{BIND}}}jid")
-        if not client.jid or not client.jid.startswith(jid + "/"):
+        bare, _, resource = (client.jid or "").partition("/")
+        if bare.lower() != jid or not resource:
             raise ProtocolError("unexpected bound JID")
         yield client
         async with asyncio.timeout(timeout):
