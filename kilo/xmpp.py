@@ -37,21 +37,43 @@ class Connection:
 
     def __init__(self, ws):
         self.ws = ws
+        self._sending = asyncio.Lock()
         self.out = bytearray()
         self.writer = StreamWriter(self.out.extend)
         self.reader = StreamReader()
 
     async def send(self, xml):
-        self.writer.document(read_xml(xml))
-        await self.ws.send_bytes(bytes(self.out))
-        self.out.clear()
+        try:
+            events = read_xml(xml)
+        except (ExpatError, UnicodeError) as error:
+            raise ValueError("invalid XML 1.0 stanza") from error
+        async with self._sending:
+            self.writer.document(events)
+            # The socket may accept the bytes before cancellation reaches us.
+            data = bytes(self.out)
+            self.out.clear()
+            await self.ws.send_bytes(data)
 
-    async def receive(self, expected):
+    async def open(self, domain):
+        await self.send(f'<open xmlns="{FRAMING}" to={quoteattr(domain)} '
+                        'version="1.0" xml:lang="en"/>')
+        opening = await self.receive(OPEN)
+        attrs = {e.name.local: e.value for e in opening
+                 if e.kind == "AT" and not e.name.uri}
+        if attrs.get("version") != "1.0" or not attrs.get("id"):
+            raise ProtocolError("server open requires version 1.0 and a stream id")
+        if attrs.get("from", "").casefold() != domain.casefold():
+            raise ProtocolError(f"expected server open from {domain}")
+        features = await self.receive(FEATURES)
+        return opening, features
+
+    async def receive(self, expected=None):
         message = await self.ws.receive()
         if message.type == aiohttp.WSMsgType.ERROR:
             raise ProtocolError(f"WebSocket error: {message.data}")
         if message.type != aiohttp.WSMsgType.BINARY:
-            raise ProtocolError(f"expected binary {expected.local}, got {message.type.name}")
+            kind = expected.local if expected else "stanza"
+            raise ProtocolError(f"expected binary {kind}, got {message.type.name}")
         data = message.data
         # Limit the bootstrap profile to grammar 0, with an exact item length.
         item = DOCUMENT | LENGTH
@@ -74,11 +96,11 @@ class Connection:
             raise ProtocolError("expected one document per WebSocket message")
         events = docs[0].events
         root = events[0].name
-        if root != expected:
+        if expected is not None and root != expected:
             raise ProtocolError(f"expected {expected}, got {root}")
-        if expected in (OPEN, CLOSE) and any(e.kind not in ("AT", "NS")
+        if root in (OPEN, CLOSE) and any(e.kind not in ("AT", "NS")
                                              for e in events[1:-1]):
-            raise ProtocolError(f"{expected.local} must be empty")
+            raise ProtocolError(f"{root.local} must be empty")
         return events
 
 
@@ -97,16 +119,7 @@ async def probe(url, domain=None, *, timeout=10, origin=None):
             if ws.protocol != PROTOCOL:
                 raise ProtocolError(f"server did not select {PROTOCOL}")
             conn = Connection(ws)
-            await conn.send(f'<open xmlns="{FRAMING}" to={quoteattr(domain)} '
-                            'version="1.0" xml:lang="en"/>')
-            opening = await conn.receive(OPEN)
-            attrs = {e.name.local: e.value for e in opening
-                     if e.kind == "AT" and not e.name.uri}
-            if attrs.get("version") != "1.0" or not attrs.get("id"):
-                raise ProtocolError("server open requires version 1.0 and a stream id")
-            if attrs.get("from", "").casefold() != domain.casefold():
-                raise ProtocolError(f"expected server open from {domain}")
-            features = await conn.receive(FEATURES)
+            opening, features = await conn.open(domain)
             await conn.send(f'<close xmlns="{FRAMING}"/>')
             await conn.receive(CLOSE)
             conn.reader.finish()
