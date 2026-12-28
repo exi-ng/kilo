@@ -1,0 +1,198 @@
+"""EXI 2 preview 1. One writer or reader per direction of a connection."""
+
+from dataclasses import replace
+from hashlib import sha256
+from typing import NamedTuple
+
+from . import exig
+from .bits import BitReader, BitWriter, ByteReader, ByteWriter
+from .codec import Decoder, Encoder, MissingGrammar, decode_body, encode_body
+from .options import Options, Unsupported
+from .stream import (OPTIONS_URI, STRICT, _PLACES, _document, _find, _options,
+                     read_exig)
+
+_PLACES_2 = dict(_PLACES, grammar_id=("common", "grammar"))
+
+
+class Document(NamedTuple):
+    grammar: int
+    options: Options
+    events: list
+    embed: bool = False
+
+
+def _check(options):
+    if options.grammar_id is not None:
+        raise Unsupported("use the document grammar number instead of schemaId")
+
+
+def _item(tag, data):
+    out = BitWriter()
+    out.uint(len(data))
+    return bytes([tag]) + out.octets + data
+
+
+class StreamWriter:
+    def __init__(self, send):
+        self.send = send
+        self.grammars = [None]
+        send(b"\x91")
+
+    def grammar(self, data, *, by_digest=False):
+        grammar = read_exig(data)
+        self.send(b"\x01" + sha256(data).digest() if by_digest else _item(2, data))
+        self.grammars.append(grammar)
+        return len(self.grammars) - 1
+
+    def document(self, events, grammar=0, options=Options(), *, length=True,
+                 extensions=None):
+        """Map extension element QNames to grammar numbers at wildcards."""
+        _check(options)
+        if not 0 <= grammar < len(self.grammars):
+            raise ValueError("undeclared grammar")
+        out = BitWriter()
+        tag = 0x10
+        if grammar or options != Options() or extensions:
+            header = _document(replace(options, grammar_id=str(grammar) if grammar else None),
+                               _PLACES_2)
+            if extensions:
+                _embed(header)
+            encode_body(out, exig.tree_events(header, OPTIONS_URI),
+                        exig.shipped("options-2"), STRICT)
+            out.align()
+            tag |= 1
+        body = ByteWriter() if options.byte_aligned else out
+        encoder = Encoder(body, self.grammars[grammar], options)
+        if extensions:
+            encoder.registry = self.grammars
+            encoder.extensions = extensions
+        encoder.write(events)
+        body.align()
+        if body is not out:
+            out.octets.extend(body.octets)
+        self.send(_item(tag | 2, out.octets) if length else bytes([tag]) + out.octets)
+
+
+def _embed(header):
+    node = header
+    for tag in ("lesscommon", "uncommon"):
+        if not node.children or node.children[0].tag != tag:
+            node.children.insert(0, exig.Node(tag))
+        node = node.children[0]
+    node.children.append(exig.Node("embed"))
+
+
+def _align(inp):
+    if inp.bits(-inp.position & 7):
+        raise ValueError("nonzero padding")
+
+
+def _take(inp, size):
+    start = inp.position // 8
+    if size > len(inp.octets) - start:
+        raise EOFError("incomplete item")
+    inp.position += size * 8
+    return bytes(inp.octets[start:start + size])
+
+
+class StreamReader:
+    def __init__(self, cache=None, *, skip_missing=False):
+        self.skip_missing = skip_missing
+        self.cache = {} if cache is None else cache
+        self.grammars = [None]
+        self.pending = bytearray()
+        self.started = False
+
+    def feed(self, data):
+        """Return complete documents, retaining any unfinished item."""
+        self.pending.extend(data)
+        inp = BitReader(self.pending)
+        documents = []
+        consumed = 0
+        while inp.position < len(self.pending) * 8:
+            try:
+                tag = inp.bits(8)
+                if not self.started:
+                    if tag == 0x24:
+                        if _take(inp, 3) != b"EXI":
+                            raise ValueError("invalid cookie")
+                        tag = inp.bits(8)
+                    if tag != 0x91:
+                        raise ValueError("expected EXI 2 preview 1")
+                    self.started = True
+                else:
+                    doc = self._read(inp, tag)
+                    if doc is not None:
+                        documents.append(doc)
+            except EOFError:
+                break
+            consumed = inp.position // 8
+        del self.pending[:consumed]
+        return documents
+
+    def finish(self):
+        if self.pending or not self.started:
+            raise EOFError("incomplete EXI 2 stream")
+
+    def _read(self, inp, tag):
+        if tag == 0:
+            return
+        if tag >= 0x80:
+            _take(inp, inp.uint())
+            return
+        if tag in (1, 2):
+            if tag == 1:
+                digest = _take(inp, 32)
+                data = self.cache.get(digest)
+                if data is not None and sha256(data).digest() != digest:
+                    raise ValueError("wrong grammar digest")
+            else:
+                data = _take(inp, inp.uint())
+            try:
+                self.grammars.append(read_exig(data) if data is not None else None)
+            except EOFError as error:
+                raise ValueError("truncated grammar") from error
+            return
+        if not 0x10 <= tag <= 0x13:
+            raise ValueError("unknown item")
+        if tag & 2:
+            body = BitReader(_take(inp, inp.uint()))
+            try:
+                doc = self._document(body, tag)
+            except MissingGrammar:
+                if self.skip_missing:
+                    return
+                raise
+            except EOFError as error:
+                raise ValueError("document exceeds length") from error
+            if body.position != len(body.octets) * 8:
+                raise ValueError("document shorter than length")
+            return doc
+        return self._document(inp, tag)
+
+    def _document(self, inp, tag):
+        options = Options()
+        number = 0
+        embed = False
+        if tag & 1:
+            header = exig.tree(decode_body(inp, exig.shipped("options-2"), STRICT))
+            _align(inp)
+            options = _options(header, _PLACES_2)
+            number = int(options.grammar_id or 0)
+            options = replace(options, grammar_id=None)
+            embed = _find(header, ("lesscommon", "uncommon", "embed")) is not None
+            if _find(header, ("lesscommon", "preserve", "xml11")) is not None:
+                raise Unsupported("XML 1.1")
+        if number >= len(self.grammars):
+            raise ValueError("undeclared grammar")
+        grammar = self.grammars[number]
+        if number and grammar is None:
+            raise MissingGrammar(f"missing grammar {number}")
+        body = ByteReader(inp.octets, inp.position) if options.byte_aligned else inp
+        decoder = Decoder(body, grammar, options)
+        if embed:
+            decoder.registry = self.grammars
+        events = list(decoder.events())
+        inp.position = body.position
+        _align(inp)
+        return Document(number, options, events, embed)

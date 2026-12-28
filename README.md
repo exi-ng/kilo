@@ -17,7 +17,55 @@ python3 -m unittest discover tests
 `encode --help` lists the rest. `--trim` leaves out indentation, and `-g` takes a
 grammar from an `.exig` file or an EXIG document in place of learning one.
 
-## An EXI 2 stream
+## EXI 2 connection preview (91)
+
+Use one writer and one reader per direction. Each grammar takes the next number
+starting at 1. Number 0 means schema-less. A document can switch grammars at an
+element wildcard and resume the enclosing grammar after that element. Only the
+grammar registry survives between documents.
+
+This example uses the small XMPP schemas in `tests/preview`.
+
+```python
+from pathlib import Path
+from kilo import Options, read_xml, write_xml
+from kilo.names import QName
+from kilo.preview import StreamReader, StreamWriter
+
+wire = bytearray()
+writer = StreamWriter(wire.extend)
+fixtures = Path("tests/preview")
+client = writer.grammar((fixtures / "client.exig").read_bytes())
+receipts = writer.grammar((fixtures / "receipts.exig").read_bytes())
+extensions = {QName("urn:xmpp:receipts", "request"): receipts}
+for text in ("Hello", "Goodbye"):
+    stanza = (f'<message xmlns="jabber:client"><body>{text}</body>'
+              '<request xmlns="urn:xmpp:receipts"/></message>')
+    writer.document(read_xml(stanza.encode()), client, Options(strict=True),
+                    extensions=extensions)
+
+reader = StreamReader()
+for doc in reader.feed(wire):
+    print(write_xml(doc.events))
+reader.finish()
+```
+
+The writer calls its sink once for the version and once per item. The reader accepts
+arbitrary chunks. Call `finish()` at EOF to detect truncation. Each document is
+buffered in memory. Use `length=False` to omit its length or `Options(fragment=True)`
+for a sequence of elements. Fragment declarations with conflicting types or
+nillability for one name are unsupported.
+
+Use `writer.grammar(data, by_digest=True)` with a reader cache mapping raw SHA-256
+digests to EXIG file bytes. A missing grammar raises `Unsupported` on use. With
+`StreamReader(cache, skip_missing=True)` a length-delimited document using a
+missing grammar is skipped. No grammars are fetched over the network.
+
+The preview uses EXI 1 .exig files and supports bit-packed and byte-aligned bodies.
+It doesn't negotiate a WebSocket subprotocol. The CLI and the original single-document
+API still use the format below.
+
+## Single-document EXI 2 (81 or A1)
 
 | Part | What it is |
 |---|---|
@@ -73,7 +121,7 @@ of the text.
 | Over 40 KB (20) | 56% | 37% | 2% | 23% |
 | All | 58% | 39% | 4% | 25% |
 
-## What is settled and what is not
+## Single-document format decisions
 
 Settled: EXI 2 readers read EXI 1; the grammar comes first in the stream; grammar 0 is
 built in; `schemaId` becomes `grammarId`; no `$EXI` cookie; text may be typed.
@@ -91,8 +139,8 @@ Kilo had to choose something for these, and each is open:
 
 ## What it leaves out
 
-Fragments, self-contained elements, DTDs and entity references, datatype representation
-maps, compression, and writing byte-aligned streams. It has no limits against hostile
+Self-contained elements, DTDs and entity references, datatype representation
+maps, compression, XML 1.1 and full XSD 1.1 support. It has no limits against hostile
 input, so do not give it files from strangers.
 
 It has no XSD compiler either. `exi compile` in
@@ -111,7 +159,8 @@ and [tools/grammars.sh](tools/grammars.sh) uses it for Kilo's own grammars.
 | `exig.py` | EXIG documents to grammars |
 | `options.py` | The options of a stream |
 | `codec.py` | Events to EXI bodies and back |
-| `stream.py` | Whole streams: header, grammar, document |
+| `stream.py` | Single-document streams |
+| `preview.py` | Connection streams and numbered grammars |
 | `xmltext.py` | XML text to events and back |
 | `learn.py` | A grammar from one document |
 

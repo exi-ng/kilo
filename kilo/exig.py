@@ -163,7 +163,7 @@ class _Builder:
             globals=top,
             attributes={self.name(n): self.simple[n.number("type")]
                         for n in attributes},
-            document=events)
+            document=events, elements=self.elements)
 
     def builtin_types(self):
         for t, name, simple in zip(self.types, XSD_TYPES, self.simple):

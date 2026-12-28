@@ -1,17 +1,31 @@
 """Events to EXI bodies, and back."""
 
 from collections import ChainMap
+from dataclasses import replace
 
 from .bits import width
 from .datatypes import NAME, STRING, String
-from .grammar import BuiltinElement, Place, document, document_end, walk
+from .grammar import (BuiltinElement, Place, Production, SE, document, document_end,
+                      fragment, walk)
 from .names import SPACE, XSI_NIL, XSI_TYPE, Event, QName, QValue
 from .options import Unsupported
 from .tables import Tables
 
 
+class MissingGrammar(Unsupported):
+    """A digest was declared but the grammar is unavailable."""
+
+
 class EncodeError(ValueError):
     """An event the grammars have no way to code."""
+
+
+def with_fragment(codes):
+    """Add FR at the shortest wildcard depth without changing a learned tree."""
+    if any(isinstance(p, Production) and p.event == "SE" and
+           (p.name is None or p.name.local is None) for p in codes):
+        return [*codes, Production("FR")]
+    return [with_fragment(p) if isinstance(p, list) else p for p in codes]
 
 
 class Frame:
@@ -33,8 +47,9 @@ class State:
     """
 
     def __init__(self, grammars, options):
-        if options.fragment or options.self_contained:
-            raise Unsupported("fragments and self-contained elements")
+        if options.self_contained:
+            raise Unsupported("self-contained elements")
+        self.registry = None
         self.options = options
         self.grammars = grammars
         self.tables = Tables(
@@ -43,7 +58,8 @@ class State:
             capacity=options.value_partition_capacity)
         self.elements = {e.name: e for e in grammars.globals} \
             if grammars else {}
-        self.top = document(options, grammars.globals if grammars else ())
+        self.top = (fragment(options, grammars) if options.fragment else
+                    document(options, grammars.globals if grammars else ()))
         self.frames = []
         self.builtins = {}
         self.no_scope = ChainMap()
@@ -55,8 +71,34 @@ class State:
         frame = self.frames[-1]
         if frame.place is None:
             grammar = frame.builtin
-            return grammar.content if frame.in_content else grammar.start
-        return frame.place.codes(self.options)
+            codes = grammar.content if frame.in_content else grammar.start
+        else:
+            codes = frame.place.codes(self.options)
+        if self.registry is not None:
+            return with_fragment(codes)
+        return codes
+
+    def inner(self, number, io):
+        if not 0 <= number < len(self.registry):
+            raise ValueError("undeclared fragment grammar")
+        grammar = self.registry[number]
+        if number and grammar is None:
+            raise MissingGrammar(f"missing fragment grammar {number}")
+        child = type(self)(io, grammar, replace(self.options, fragment=True))
+        child.registry = self.registry
+        child.no_scope = self.frames[-1].scope
+        child.tables.values = self.tables.values
+        child.tables.numbers = self.tables.numbers
+        child.tables.local_values = self.tables.local_values
+        child.tables.next = self.tables.next
+        return child
+
+    def enter_fragment(self, name):
+        for p, _ in walk(self.codes()):
+            if p.event == "SE" and p.name in (None, QName(name.uri, None)):
+                self.follow(replace(p, learned=True), name)
+                return
+        raise EncodeError(f"no wildcard for {name}")
 
     def value_type(self, p, name):
         """The datatype of a value, by its production and its name."""
@@ -90,6 +132,9 @@ class State:
         """Enters an element, by its declaration if there is one."""
         if self.frames:
             self.follow(p, name)
+        elif self.options.fragment:
+            if not self.grammars and p.name is None:
+                self.top.insert(0, SE(name))
         else:
             self.top = document_end(self.options)
         element = p.element or self.elements.get(name)
@@ -140,16 +185,30 @@ class Decoder(State):
         super().__init__(grammars, options)
         self.inp = inp
 
-    def events(self):
+    def events(self, embedded=False):
         while self.top:
+            if embedded and not self.frames:
+                return
             event = self.event()
-            if event.kind != "ED":
+            if event.kind == "FR":
+                child = self.inner(self.inp.uint(), self.inp)
+                first = child.event()
+                if first.kind != "SE":
+                    raise ValueError("expected fragment element")
+                self.enter_fragment(first.name)
+                yield first
+                yield from child.events(embedded=True)
+                self.tables.next = child.tables.next
+            elif event.kind != "ED":
                 yield event
 
     def event(self):
         p = self.codes()
         while isinstance(p, list):
-            p = p[self.inp.bits(width(len(p)))]
+            index = self.inp.bits(width(len(p)))
+            if index >= len(p):
+                raise ValueError("invalid event code")
+            p = p[index]
         name = value = prefix = None
         inp, tables = self.inp, self.tables
         match p.event:
@@ -178,7 +237,8 @@ class Decoder(State):
                 value = inp.chars(inp.uint())
             case "DT" | "ER" | "SC":
                 raise Unsupported(f"{p.event} events")
-        self.move(p, name, value, prefix)
+        if p.event != "FR":
+            self.move(p, name, value, prefix)
         return Event(p.event, name, value, prefix)
 
 
@@ -186,15 +246,33 @@ class Encoder(State):
     def __init__(self, out, grammars, options):
         super().__init__(grammars, options)
         self.out = out
+        self.extensions = {}
         self.tag = []  # the NS and AT events of an open start tag
 
-    def write(self, events):
+    def write(self, events, embedded=False):
+        events = iter(events)
         for event in events:
             if event.kind in ("AT", "NS"):
                 self.tag.append(event)
             else:
                 self.end_tag()
-                self.event(event)
+                if (self.frames and event.kind == "SE" and event.name in self.extensions
+                        and self.find(Event("FR"))):
+                    number = self.extensions[event.name]
+                    self.event(Event("FR"))
+                    self.out.uint(number)
+                    child = self.inner(number, self.out)
+                    child.extensions = self.extensions
+                    self.enter_fragment(event.name)
+                    child.event(event)
+                    child.write(events, embedded=True)
+                    self.tables.next = child.tables.next
+                else:
+                    self.event(event)
+                if embedded and not self.frames:
+                    return
+        if embedded:
+            raise EncodeError("unfinished embedded element")
         self.end_tag()
         self.event(Event("ED"))
 
@@ -252,7 +330,8 @@ class Encoder(State):
         if kind in ("CM", "PI"):
             out.uint(len(value))
             out.chars(value)
-        self.move(p, name, value, prefix)
+        if kind != "FR":
+            self.move(p, name, value, prefix)
 
     def find(self, event):
         """The production for `event`: its code, datatype and value.

@@ -76,11 +76,16 @@ class BitReader:
         self.position += -self.position & 7
 
 
-class ByteReader(BitReader):
-    """Byte-aligned streams, read only, because `.exig` 1 files are so.
+class ByteWriter(BitWriter):
+    """An n-bit Unsigned Integer takes whole octets, the least first."""
 
-    An n-bit Unsigned Integer takes whole octets, the least first.
-    """
+    def bits(self, value, n):
+        if value >> n:
+            raise ValueError(f"{value} does not fit {n} bits")
+        self.octets.extend(value.to_bytes((n + 7) >> 3, "little"))
+
+
+class ByteReader(BitReader):
 
     def bits(self, n):
         size = n + 7 >> 3

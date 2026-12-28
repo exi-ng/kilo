@@ -1,7 +1,7 @@
 """Whole EXI streams: the header (EXI 1.0 §5), a grammar and a document."""
 
 from . import exig
-from .bits import BitReader, BitWriter, ByteReader
+from .bits import BitReader, BitWriter, ByteReader, ByteWriter
 from .codec import Decoder, decode_body, encode_body
 from .options import Options, Unsupported
 
@@ -15,6 +15,8 @@ def encode(events, grammars, options=Options()):
     The grammar is an EXIG document, strict, in grammar 0. It starts and
     ends at an octet, so that it can be hashed, cut out or kept.
     """
+    if options.grammar_id is not None or options.byte_aligned:
+        raise Unsupported("named grammar or byte alignment in single-document EXI 2")
     out = BitWriter()
     put_header(out, 2, None if options == Options() else options)
     out.align()
@@ -29,6 +31,11 @@ def encode_1(events, grammars=None, options=Options(), *, bare=False):
     """An EXI 1.0 stream. A `bare` one does not carry its options."""
     out = BitWriter()
     put_header(out, 1, None if bare else options)
+    if options.byte_aligned:
+        out.align()
+        body = ByteWriter()
+        encode_body(body, events, grammars, options)
+        return bytes(out.octets + body.octets)
     encode_body(out, events, grammars, options)
     out.align()
     return bytes(out.octets)
@@ -123,10 +130,10 @@ def get_header(octets):
     return version, _options(exig.tree(events)), inp
 
 
-def _document(options):
+def _document(options, places=_PLACES):
     """The options document, with what is not a default."""
     header = exig.Node("header")
-    for field, place in _PLACES.items():
+    for field, place in places.items():
         value = getattr(options, field)
         if value is None or value is False:
             continue
@@ -140,12 +147,12 @@ def _document(options):
     return header
 
 
-def _options(header):
+def _options(header, places=_PLACES):
     for place in _UNSUPPORTED:
         if _find(header, place):
             raise Unsupported(place[-1])
     values = {}
-    for field, place in _PLACES.items():
+    for field, place in places.items():
         node = _find(header, place)
         # A nil schemaId says that there is none, as leaving it out does.
         if node is None or node.true("nil"):

@@ -1,0 +1,298 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<grammars xmlns="urn:exig:draft-1" builtinTypes="true">
+  <strings>
+    <uri value="http://www.w3.org/2009/exi">
+      <local>alignment</local>
+      <local>blockSize</local>
+      <local>byte</local>
+      <local>comments</local>
+      <local>common</local>
+      <local>compression</local>
+      <local>datatypeRepresentationMap</local>
+      <local>dtd</local>
+      <local>embed</local>
+      <local>fragment</local>
+      <local>grammar</local>
+      <local>header</local>
+      <local>lesscommon</local>
+      <local>lexicalValues</local>
+      <local>pis</local>
+      <local>pre-compress</local>
+      <local>prefixes</local>
+      <local>preserve</local>
+      <local>selfContained</local>
+      <local>strict</local>
+      <local>uncommon</local>
+      <local>valueMaxLength</local>
+      <local>valuePartitionCapacity</local>
+      <local>xml11</local>
+    </uri>
+  </strings>
+  <simpleTypes>
+    <unsignedInteger/>
+    <unsignedInteger/>
+    <unsignedInteger/>
+    <unsignedInteger/>
+  </simpleTypes>
+  <elementSets/>
+  <attributes/>
+  <types>
+    <type>
+      <content>
+        <state>
+          <se element="1" next="1"/>
+          <se element="19" next="2"/>
+          <se element="23" next="3"/>
+          <ee/>
+        </state>
+        <state>
+          <se element="19" next="2"/>
+          <se element="23" next="3"/>
+          <ee/>
+        </state>
+        <state>
+          <se element="23" next="3"/>
+          <ee/>
+        </state>
+        <state>
+          <ee/>
+        </state>
+      </content>
+    </type>
+    <type>
+      <content>
+        <state>
+          <se element="2" next="1"/>
+          <se element="11" next="2"/>
+          <se element="18" next="3"/>
+          <ee/>
+        </state>
+        <state>
+          <se element="11" next="2"/>
+          <se element="18" next="3"/>
+          <ee/>
+        </state>
+        <state>
+          <se element="18" next="3"/>
+          <ee/>
+        </state>
+        <state>
+          <ee/>
+        </state>
+      </content>
+    </type>
+    <type>
+      <content>
+        <state>
+          <se element="3" next="1"/>
+          <se element="6" next="2"/>
+          <se element="7" next="3"/>
+          <se element="8" next="4"/>
+          <se element="9" next="4"/>
+          <se element="10" next="5"/>
+          <seAny/>
+          <ee/>
+        </state>
+        <state>
+          <se element="6" next="2"/>
+          <se element="7" next="3"/>
+          <se element="8" next="4"/>
+          <se element="9" next="4"/>
+          <se element="10" next="5"/>
+          <ee/>
+        </state>
+        <state>
+          <se element="7" next="3"/>
+          <se element="8" next="4"/>
+          <se element="9" next="4"/>
+          <se element="10" next="5"/>
+          <ee/>
+        </state>
+        <state>
+          <se element="8" next="4"/>
+          <se element="9" next="4"/>
+          <se element="10" next="5"/>
+          <ee/>
+        </state>
+        <state>
+          <se element="9"/>
+          <se element="10" next="5"/>
+          <ee/>
+        </state>
+        <state>
+          <ee/>
+        </state>
+      </content>
+    </type>
+    <type>
+      <content>
+        <state>
+          <se element="4" next="1"/>
+          <se element="5" next="1"/>
+        </state>
+        <state>
+          <ee/>
+        </state>
+      </content>
+    </type>
+    <type>
+      <empty/>
+    </type>
+    <type>
+      <empty/>
+    </type>
+    <type>
+      <empty/>
+    </type>
+    <type>
+      <scalar type="46"/>
+    </type>
+    <type>
+      <scalar type="47"/>
+    </type>
+    <type>
+      <content>
+        <state>
+          <seAny next="1"/>
+        </state>
+        <state>
+          <seAny next="2"/>
+        </state>
+        <state>
+          <ee/>
+        </state>
+      </content>
+    </type>
+    <type>
+      <empty/>
+    </type>
+    <type>
+      <content>
+        <state>
+          <se element="12" next="1"/>
+          <se element="13" next="2"/>
+          <se element="14" next="3"/>
+          <se element="15" next="4"/>
+          <se element="16" next="5"/>
+          <se element="17" next="6"/>
+          <ee/>
+        </state>
+        <state>
+          <se element="13" next="2"/>
+          <se element="14" next="3"/>
+          <se element="15" next="4"/>
+          <se element="16" next="5"/>
+          <se element="17" next="6"/>
+          <ee/>
+        </state>
+        <state>
+          <se element="14" next="3"/>
+          <se element="15" next="4"/>
+          <se element="16" next="5"/>
+          <se element="17" next="6"/>
+          <ee/>
+        </state>
+        <state>
+          <se element="15" next="4"/>
+          <se element="16" next="5"/>
+          <se element="17" next="6"/>
+          <ee/>
+        </state>
+        <state>
+          <se element="16" next="5"/>
+          <se element="17" next="6"/>
+          <ee/>
+        </state>
+        <state>
+          <se element="17" next="6"/>
+          <ee/>
+        </state>
+        <state>
+          <ee/>
+        </state>
+      </content>
+    </type>
+    <type>
+      <empty/>
+    </type>
+    <type>
+      <empty/>
+    </type>
+    <type>
+      <empty/>
+    </type>
+    <type>
+      <empty/>
+    </type>
+    <type>
+      <empty/>
+    </type>
+    <type>
+      <empty/>
+    </type>
+    <type>
+      <scalar type="48"/>
+    </type>
+    <type>
+      <content>
+        <state>
+          <se element="20" next="1"/>
+          <se element="21" next="2"/>
+          <se element="22" next="3"/>
+          <ee/>
+        </state>
+        <state>
+          <se element="21" next="2"/>
+          <se element="22" next="3"/>
+          <ee/>
+        </state>
+        <state>
+          <se element="22" next="3"/>
+          <ee/>
+        </state>
+        <state>
+          <ee/>
+        </state>
+      </content>
+    </type>
+    <type>
+      <empty/>
+    </type>
+    <type>
+      <empty/>
+    </type>
+    <type>
+      <scalar type="49"/>
+    </type>
+    <type>
+      <empty/>
+    </type>
+  </types>
+  <elements>
+    <element local="11" type="46" uri="4"/>
+    <element local="12" type="47" uri="4"/>
+    <element local="20" type="48" uri="4"/>
+    <element local="0" type="49" uri="4"/>
+    <element local="2" type="50" uri="4"/>
+    <element local="15" type="51" uri="4"/>
+    <element local="18" type="52" uri="4"/>
+    <element local="21" type="53" uri="4"/>
+    <element local="22" type="54" uri="4"/>
+    <element local="6" type="55" uri="4"/>
+    <element local="8" type="56" uri="4"/>
+    <element local="17" type="57" uri="4"/>
+    <element local="7" type="58" uri="4"/>
+    <element local="16" type="59" uri="4"/>
+    <element local="13" type="60" uri="4"/>
+    <element local="3" type="61" uri="4"/>
+    <element local="14" type="62" uri="4"/>
+    <element local="23" type="63" uri="4"/>
+    <element local="1" type="64" uri="4"/>
+    <element local="4" type="65" uri="4"/>
+    <element local="5" type="66" uri="4"/>
+    <element local="9" type="67" uri="4"/>
+    <element local="10" type="68" uri="4"/>
+    <element local="19" type="69" uri="4"/>
+  </elements>
+  <global>0</global>
+</grammars>

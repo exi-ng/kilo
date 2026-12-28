@@ -59,6 +59,7 @@ class Grammars:
     globals: list
     attributes: dict  # the types of the global attributes
     document: list  # the events of the EXIG document
+    elements: list  # including local declarations
 
 
 def SE(name=None, **more):
@@ -104,6 +105,18 @@ def document(options, elements=()):
     return keep([*(SE(e.name, element=e) for e in elements), SE(),
                  [Production("DT"), [Production("CM"), Production("PI")]]],
                 options)
+
+
+def fragment(options, grammars):
+    elements = {}
+    if grammars:
+        for e in grammars.elements:
+            other = elements.setdefault(e.name, e)
+            if other.type is not e.type or other.nillable != e.nillable:
+                from .options import Unsupported
+                raise Unsupported(f"ambiguous fragment declaration for {e.name}")
+    return [*(SE(n, element=elements[n]) for n in sorted(elements, key=lambda n: n[::-1])),
+            SE(), *document_end(options)]
 
 
 def document_end(options):
