@@ -70,11 +70,16 @@ class Peer:
             action = stanza[0].tag
             sender = f' from="{target}"' if target else ""
             if action == f"{{{BIND}}}bind":
+                self.resource = stanza[0].findtext(f"{{{BIND}}}resource")
                 payload = f'<bind xmlns="{BIND}"><jid>{self.bound}</jid></bind>'
             elif action == f"{{{DISCO}}}query":
                 assert target == SERVICE
                 self.reply(f'<iq xmlns="{CLIENT}" type="result" from="other" id="{token}"/>')
                 payload = f'<query xmlns="{DISCO}"><item jid="{ROOM}"/></query>'
+            elif action == "{urn:xmpp:ping}ping":
+                assert target == "swarm.im"
+                assert stanza.get("type") == "get"
+                payload = ""
             elif target != ROOM:
                 self.reply(f'<iq xmlns="{CLIENT}" type="error" id="{token}"{sender}>'
                            '<error><forbidden xmlns="urn:ietf:params:xml:ns:xmpp-stanzas"/>'
@@ -95,6 +100,13 @@ class Peer:
 
 
 class Agent(unittest.IsolatedAsyncioTestCase):
+    async def test_receiver_binding_and_keepalive(self):
+        peer = Peer()
+        async with _session(Connection(peer), ACCOUNT, "test", 2, "kilo-inbox") as client:
+            self.assertEqual(peer.resource, "kilo-inbox")
+            await client.keepalive()
+            self.assertEqual(await client.channels(), [ROOM])
+
     async def test_exchange(self):
         peer = Peer()
         async with _session(Connection(peer), ACCOUNT, "test", 2) as client:

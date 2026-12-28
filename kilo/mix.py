@@ -73,10 +73,18 @@ def _message(stanza, channel):
                 body=stanza.findtext(f"{{{CLIENT}}}body"))
 
 
+class RequestError(ProtocolError):
+    """A stanza error that leaves the session usable."""
+
+
 def _error(stanza):
     error = stanza.find(f"{{{CLIENT}}}error")
     condition = error[0].tag.split("}")[-1] if error is not None and len(error) else "unknown"
-    return ProtocolError(f"XMPP request failed: {condition}")
+    return RequestError(f"XMPP request failed: {condition}")
+
+
+class AuthenticationError(ProtocolError):
+    """Credentials rejected by the server."""
 
 
 class Mix:
@@ -170,6 +178,10 @@ class Mix:
             if not self.inbox.full():
                 self.inbox.put_nowait(None)
 
+    async def keepalive(self):
+        """Send an XEP-0199 ping to the account server."""
+        await self._request(DOMAIN, "get", '<ping xmlns="urn:xmpp:ping"/>')
+
     async def channels(self):
         iq = await self._request(SERVICE, "get", f'<query xmlns="{DISCO}"/>')
         return [item.get("jid").lower() for item in iq.findall(f"{{{DISCO}}}query/{{{DISCO}}}item")
@@ -221,7 +233,7 @@ class Mix:
 
 
 @asynccontextmanager
-async def _session(conn, jid, password, timeout):
+async def _session(conn, jid, password, timeout, resource="kilo"):
     jid = jid.lower()
     user, _, domain = jid.partition("@")
     if not user or domain != DOMAIN or not password or "\0" in user + password:
@@ -234,7 +246,7 @@ async def _session(conn, jid, password, timeout):
         data = base64.b64encode(f"\0{user}\0{password}".encode()).decode()
         await conn.send(f'<auth xmlns="{SASL}" mechanism="PLAIN">{data}</auth>')
         if _xml(await conn.receive()).tag != f"{{{SASL}}}success":
-            raise ProtocolError("authentication failed")
+            raise AuthenticationError("authentication failed")
         _, features = await conn.open(domain)
         if _xml(features).find(f"{{{BIND}}}bind") is None:
             raise ProtocolError("missing resource binding")
@@ -242,7 +254,7 @@ async def _session(conn, jid, password, timeout):
     reader = asyncio.create_task(client._read())
     try:
         reply = await client._request(None, "set",
-                                      f'<bind xmlns="{BIND}"><resource>kilo</resource></bind>')
+                                      f'<bind xmlns="{BIND}"><resource>{escape(resource)}</resource></bind>')
         client.jid = reply.findtext(f"{{{BIND}}}bind/{{{BIND}}}jid")
         bare, _, resource = (client.jid or "").partition("/")
         if bare.lower() != jid or not resource:
@@ -262,17 +274,18 @@ async def _no_redirect(*args):
 
 
 @asynccontextmanager
-async def connect(jid, password, *, timeout=20):
+async def connect(jid, password, *, timeout=20, resource="kilo"):
     """Connect only to the verified Swarm WSS endpoint."""
     trace = aiohttp.TraceConfig()
     trace.on_request_redirect.append(_no_redirect)
     async with aiohttp.ClientSession(trace_configs=[trace]) as session:
         async with asyncio.timeout(timeout):
-            ws = await session.ws_connect(ENDPOINT, protocols=[PROTOCOL], max_msg_size=1024 * 1024)
+            ws = await session.ws_connect(ENDPOINT, protocols=[PROTOCOL],
+                                          max_msg_size=1024 * 1024)
         async with ws:
             if ws.protocol != PROTOCOL:
                 raise ProtocolError(f"server did not select {PROTOCOL}")
-            async with _session(Connection(ws), jid, password, timeout) as client:
+            async with _session(Connection(ws), jid, password, timeout, resource) as client:
                 yield client
 
 
