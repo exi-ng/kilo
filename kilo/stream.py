@@ -6,6 +6,7 @@ from . import exig
 from .names import QName
 from .bits import BitReader, BitWriter, ByteReader, ByteWriter
 from .codec import Decoder, decode_body, encode_body
+from .header import COOKIE, EXI, EXI_MASK, OPTIONS, PREVIEW, VERSION_MASK
 from .options import Options, Unsupported
 
 STRICT = Options(strict=True)
@@ -114,10 +115,9 @@ _UNSUPPORTED = [
 
 def put_header(out, version, options=None):
     """The header, with an options document when `options` is given."""
-    out.bits(0b10, 2)
-    out.bits(options is not None, 1)
-    out.bits(0, 1)  # a final version, not a preview
-    out.bits(version - 1, 4)
+    if not 0 <= version - 1 <= VERSION_MASK:
+        raise ValueError("version does not fit the header")
+    out.bits(EXI | (OPTIONS if options is not None else 0) | (version - 1), 8)
     if options is not None:
         encode_body(out, option_events(_document(options)),
                     exig.shipped("options"), STRICT)
@@ -126,15 +126,16 @@ def put_header(out, version, options=None):
 def get_header(octets):
     """The version, the options or None, and where the body starts."""
     inp = BitReader(octets)
-    if octets[:4] == b"$EXI":
-        inp.position = 32
-    if inp.bits(2) != 0b10:
+    if octets[:len(COOKIE)] == COOKIE:
+        inp.position = 8 * len(COOKIE)
+    octet = inp.bits(8)
+    if octet & EXI_MASK != EXI:
         raise ValueError("not an EXI stream")
-    has_options = inp.bits(1)
-    preview = inp.bits(1)
-    version = inp.bits(4) + 1
+    has_options = octet & OPTIONS
+    preview = bool(octet & PREVIEW)
+    version = (octet & VERSION_MASK) + 1
     if preview or version > 2:
-        raise Unsupported(f"EXI version {version}, preview {preview}")
+        raise Unsupported(f"EXI version {version}, preview {int(preview)}")
     if not has_options:
         return version, None, inp
     events = decode_body(inp, exig.shipped("options"), STRICT)

@@ -47,6 +47,9 @@ The client sends no credentials and stops before SASL, resource binding or MIX.
 
 ## Wire agreement for the first server
 
+See [Header and item bits](README.md#header-and-item-bits) for the fields
+that make up the preview header `91` and document item `12`.
+
 1. The client offers only `Sec-WebSocket-Protocol: xmpp-exi2`. The server
    selects that exact token in the HTTP 101 response. There is no text fallback.
 2. Each direction has one EXI 2 preview stream. The first binary message in

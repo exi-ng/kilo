@@ -60,6 +60,46 @@ option. Other version flags use the options metadata wildcard with namespace
 grammar and reserves mantissa 0 with exponent -1 for negative zero.
 Existing EXI 1 files and the default EXI 2 event codes are unchanged.
 
+## Header and item bits
+
+Octets below are hexadecimal. Bit 7 goes first. [kilo/header.py](kilo/header.py)
+defines the fields shared by the codec and the XMPP client.
+
+```text
+              EXI header                     Preview document item
+bit    7  6  5  4  3  2  1  0              7  6  5  4  3  2  1  0
+     +--+--+--+--+-----------+           +--+--+--+--+--+--+--+--+
+     | 1  0| O| P| version−1 |           | 0  0  0  1  0  0| L| O|
+     +--+--+--+--+-----------+           +--+--+--+--+--+--+--+--+
+```
+
+The first two bits mark EXI. Header O announces stream options and P marks
+a preview. The low four bits suffice for versions 1 and 2. In EXI 1 a field
+of four ones signals a continuation. Kilo rejects unsupported versions.
+
+| Header | Fields | What follows in Kilo today |
+|---|---|---|
+| `80` | `EXI` | EXI 1 body |
+| `A0` | `EXI \| OPTIONS` | Options, EXI 1 body |
+| `81` | `EXI \| VERSION_2` | Grammar, one document |
+| `A1` | `EXI \| OPTIONS \| VERSION_2` | Options, grammar, one document |
+| `91` | `EXI \| PREVIEW \| VERSION_2` | Zero or more preview items |
+
+In a preview document item, L announces a length and O announces options
+for this document alone. The length counts all following octets of the
+item, including any options and padding.
+
+| Item | Fields | What follows |
+|---|---|---|
+| `10` | `DOCUMENT` | Body |
+| `11` | `DOCUMENT \| ITEM_OPTIONS` | Options, body |
+| `12` | `DOCUMENT \| LENGTH` | Length, body |
+| `13` | `DOCUMENT \| LENGTH \| ITEM_OPTIONS` | Length, options, body |
+
+Other preview items are padding (`00`), grammar by digest (`01`), inline
+grammar (`02`) and skippable items with a length (`80`–`FF`). Readers
+reject all remaining item tags.
+
 ## EXI 2 connection preview (91)
 
 Use one writer and one reader per direction. Each grammar takes the next number

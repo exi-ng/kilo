@@ -16,6 +16,7 @@ except ModuleNotFoundError:
 
 from . import Unsupported, read_xml, write_xml
 from .bits import BitReader
+from .header import DOCUMENT, LENGTH, STREAM
 from .names import QName
 from .preview import StreamReader, StreamWriter
 
@@ -53,7 +54,8 @@ class Connection:
             raise ProtocolError(f"expected binary {expected.local}, got {message.type.name}")
         data = message.data
         # Limit the bootstrap profile to grammar 0, with an exact item length.
-        prefix = b"\x12" if self.reader.started else b"\x91\x12"
+        item = DOCUMENT | LENGTH
+        prefix = bytes([item] if self.reader.started else [STREAM, item])
         if not data.startswith(prefix):
             raise ProtocolError("wrong EXI version or document item")
         try:

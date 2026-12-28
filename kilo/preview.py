@@ -7,6 +7,9 @@ from typing import NamedTuple
 from . import exig
 from .bits import BitReader, BitWriter, ByteReader, ByteWriter
 from .codec import Decoder, Encoder, MissingGrammar, decode_body, encode_body
+from .header import (COOKIE, DOCUMENT, DOCUMENT_MASK, GRAMMAR_DIGEST,
+                     GRAMMAR_INLINE, ITEM_OPTIONS, LENGTH, PADDING, SKIPPABLE,
+                     STREAM)
 from .options import Options, Unsupported
 from .xmltext import Events
 from .stream import (STRICT, _PLACES, _document, _find, _options,
@@ -42,11 +45,14 @@ class StreamWriter:
     def __init__(self, send):
         self.send = send
         self.grammars = [None]
-        send(b"\x91")
+        send(bytes([STREAM]))
 
     def grammar(self, data, *, by_digest=False):
         grammar = read_exig(data)
-        self.send(b"\x01" + sha256(data).digest() if by_digest else _item(2, data))
+        if by_digest:
+            self.send(bytes([GRAMMAR_DIGEST]) + sha256(data).digest())
+        else:
+            self.send(_item(GRAMMAR_INLINE, data))
         self.grammars.append(grammar)
         return len(self.grammars) - 1
 
@@ -58,7 +64,7 @@ class StreamWriter:
         if not 0 <= grammar < len(self.grammars):
             raise ValueError("undeclared grammar")
         out = BitWriter()
-        tag = 0x10
+        tag = DOCUMENT
         if grammar or options != Options() or extensions:
             header = _document(replace(options, grammar_id=str(grammar) if grammar else None),
                                _PLACES_2)
@@ -67,7 +73,7 @@ class StreamWriter:
             encode_body(out, option_events(header, preview=True),
                         exig.shipped("options-2"), STRICT)
             out.align()
-            tag |= 1
+            tag |= ITEM_OPTIONS
         body = ByteWriter() if options.byte_aligned else out
         encoder = Encoder(body, self.grammars[grammar], options)
         if extensions:
@@ -77,7 +83,8 @@ class StreamWriter:
         body.align()
         if body is not out:
             out.octets.extend(body.octets)
-        self.send(_item(tag | 2, out.octets) if length else bytes([tag]) + out.octets)
+        self.send(_item(tag | LENGTH, out.octets) if length
+                  else bytes([tag]) + out.octets)
 
 
 def _embed(header):
@@ -120,11 +127,11 @@ class StreamReader:
             try:
                 tag = inp.bits(8)
                 if not self.started:
-                    if tag == 0x24:
-                        if _take(inp, 3) != b"EXI":
+                    if tag == COOKIE[0]:
+                        if _take(inp, len(COOKIE) - 1) != COOKIE[1:]:
                             raise ValueError("invalid cookie")
                         tag = inp.bits(8)
-                    if tag != 0x91:
+                    if tag != STREAM:
                         raise ValueError("expected EXI 2 preview 1")
                     self.started = True
                 else:
@@ -142,13 +149,13 @@ class StreamReader:
             raise EOFError("incomplete EXI 2 stream")
 
     def _read(self, inp, tag):
-        if tag == 0:
+        if tag == PADDING:
             return
-        if tag >= 0x80:
+        if tag & SKIPPABLE:
             _take(inp, inp.uint())
             return
-        if tag in (1, 2):
-            if tag == 1:
+        if tag in (GRAMMAR_DIGEST, GRAMMAR_INLINE):
+            if tag == GRAMMAR_DIGEST:
                 digest = _take(inp, 32)
                 data = self.cache.get(digest)
                 if data is not None and sha256(data).digest() != digest:
@@ -160,9 +167,9 @@ class StreamReader:
             except EOFError as error:
                 raise ValueError("truncated grammar") from error
             return
-        if not 0x10 <= tag <= 0x13:
+        if tag & DOCUMENT_MASK != DOCUMENT:
             raise ValueError("unknown item")
-        if tag & 2:
+        if tag & LENGTH:
             body = BitReader(_take(inp, inp.uint()))
             try:
                 doc = self._document(body, tag)
@@ -181,7 +188,7 @@ class StreamReader:
         options = Options()
         number = 0
         embed = False
-        if tag & 1:
+        if tag & ITEM_OPTIONS:
             header = option_tree(decode_body(inp, exig.shipped("options-2"), STRICT))
             _align(inp)
             options = _options(header, _PLACES_2)
