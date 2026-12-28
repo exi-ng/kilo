@@ -1,5 +1,7 @@
 # XMPP over EXI 2 WebSocket connection client
 
+For authenticated channel access, see the [Swarm MIX client](MIX.md).
+
 This experiment answers one question. Can two peers negotiate a binary WebSocket
 subprotocol, open an XMPP stream, exchange features and close cleanly?
 

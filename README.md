@@ -7,6 +7,7 @@ speed is measured elsewhere.
 The codec needs only Python 3.11 or later and is tested on 3.14.
 The optional [XMPP connection client](XMPP.md) uses aiohttp to try the
 experimental binary WebSocket subprotocol `xmpp-exi2`.
+The [Swarm MIX client](MIX.md) provides an async Python API and JSON CLI for agents.
 
 ```sh
 python3 -m kilo encode drawing.svg -o drawing.exi    # learns a grammar and sends it

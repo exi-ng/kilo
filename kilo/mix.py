@@ -1,0 +1,308 @@
+"""Agent access to Cordance MIX over Swarm's binary XMPP WebSocket."""
+
+import argparse
+import asyncio
+import base64
+import getpass
+import json
+import os
+import sys
+import uuid
+from contextlib import asynccontextmanager
+from xml.etree import ElementTree as ET
+from xml.sax.saxutils import escape, quoteattr
+
+try:
+    import aiohttp
+except ModuleNotFoundError:
+    if __name__ == "__main__":
+        sys.exit("Install the optional client dependency with python3 -m pip install aiohttp")
+    raise
+
+from .xmpp import Connection, FRAMING, PROTOCOL, ProtocolError
+
+ENDPOINT = "wss://swarm.im/xmpp-websocket"
+DOMAIN = "swarm.im"
+SERVICE = "dev.swarm.im"
+CLIENT = "jabber:client"
+SASL = "urn:ietf:params:xml:ns:xmpp-sasl"
+BIND = "urn:ietf:params:xml:ns:xmpp-bind"
+DISCO = "http://jabber.org/protocol/disco#items"
+CORE = "urn:xmpp:mix:core:1"
+PUBSUB = "http://jabber.org/protocol/pubsub"
+NODES = "urn:xmpp:mix:nodes:"
+
+
+def _xml(events):
+    """Build a namespace-aware stanza directly from decoded EXI events."""
+    stack = []
+    for event in events:
+        if event.kind in ("SE", "AT"):
+            uri, local = event.name
+            tag = f"{{{uri}}}{local}" if uri else local
+        if event.kind == "SE":
+            node = ET.Element(tag)
+            if stack:
+                stack[-1].append(node)
+            stack.append(node)
+        elif event.kind == "AT":
+            stack[-1].set(tag, event.value)
+        elif event.kind == "CH":
+            node = stack[-1]
+            if len(node):
+                node[-1].tail = (node[-1].tail or "") + event.value
+            else:
+                node.text = (node.text or "") + event.value
+        elif event.kind == "EE":
+            root = stack.pop()
+    return root
+
+
+def _channel(name):
+    local = name.removesuffix("@" + SERVICE)
+    if not local or any(c in local for c in "@/") or any(c.isspace() for c in local):
+        raise ValueError(f"expected a channel name or bare channel JID on {SERVICE}")
+    return f"{local}@{SERVICE}"
+
+
+def _message(stanza, channel):
+    mix = stanza.find(f"{{{CORE}}}mix")
+    return dict(channel=channel, id=stanza.get("id"),
+                jid=mix.findtext(f"{{{CORE}}}jid") if mix is not None else None,
+                nick=mix.findtext(f"{{{CORE}}}nick") if mix is not None else None,
+                body=stanza.findtext(f"{{{CLIENT}}}body"))
+
+
+def _error(stanza):
+    error = stanza.find(f"{{{CLIENT}}}error")
+    condition = error[0].tag.split("}")[-1] if error is not None and len(error) else "unknown"
+    return ProtocolError(f"XMPP request failed: {condition}")
+
+
+class Mix:
+    """An authenticated account. Use connect() to manage its lifetime."""
+
+    def __init__(self, conn, timeout):
+        self.conn = conn
+        self.timeout = timeout
+        self.pending = {}
+        self.inbox = asyncio.Queue(maxsize=256)
+        self.failure = None
+        self.jid = None
+
+    async def _request(self, target, kind, payload):
+        if self.failure:
+            raise self.failure
+        token = uuid.uuid4().hex
+        future = asyncio.get_running_loop().create_future()
+        self.pending[token] = (target, kind, future)
+        to = f" to={quoteattr(target)}" if target else ""
+        tag = "message" if kind == "groupchat" else "iq"
+        try:
+            async with asyncio.timeout(self.timeout):
+                await self.conn.send(f'<{tag} xmlns="{CLIENT}" type="{kind}" id="{token}"'
+                                     f'{to}>{payload}</{tag}>')
+                return await future
+        finally:
+            self.pending.pop(token, None)
+
+    async def _read(self):
+        try:
+            while True:
+                stanza = _xml(await self.conn.receive())
+                if stanza.tag == f"{{{FRAMING}}}close":
+                    return
+                if stanza.tag == "{http://etherx.jabber.org/streams}error":
+                    raise ProtocolError("XMPP stream error")
+                sender = stanza.get("from", "").split("/")[0]
+                token = stanza.get("id")
+                kind = stanza.get("type")
+                message = stanza.tag == f"{{{CLIENT}}}message"
+                if message and kind == "groupchat":
+                    if not sender.endswith("@" + SERVICE):
+                        continue
+                    token = stanza.findtext(f"{{{CORE}}}mix/{{{CORE}}}submission-id")
+                    if stanza.find(f"{{{CLIENT}}}body") is not None:
+                        self.inbox.put_nowait(_message(stanza, sender))
+                elif not (message and kind == "error" or
+                          stanza.tag == f"{{{CLIENT}}}iq" and kind in ("result", "error")):
+                    continue
+                if token not in self.pending:
+                    continue
+                target, request, future = self.pending[token]
+                if future.done() or message != (request == "groupchat"):
+                    continue
+                if sender != target and not (target is None and sender in ("", DOMAIN)):
+                    continue
+                if kind == "error":
+                    future.set_exception(_error(stanza))
+                else:
+                    future.set_result(stanza)
+        except asyncio.QueueFull:
+            self.failure = ProtocolError("MIX inbox full")
+            raise self.failure
+        except Exception as error:
+            self.failure = error
+            raise
+        finally:
+            self.failure = self.failure or ProtocolError("XMPP stream closed")
+            for _, _, future in self.pending.values():
+                if not future.done():
+                    future.set_exception(self.failure)
+            if not self.inbox.full():
+                self.inbox.put_nowait(None)
+
+    async def channels(self):
+        iq = await self._request(SERVICE, "get", f'<query xmlns="{DISCO}"/>')
+        return [item.get("jid") for item in iq.findall(f"{{{DISCO}}}query/{{{DISCO}}}item")
+                if item.get("jid", "").endswith("@" + SERVICE)]
+
+    async def join(self, channel, nick):
+        payload = (f'<join xmlns="{CORE}"><subscribe node="{NODES}messages"/>'
+                   f'<subscribe node="{NODES}participants"/><nick>{escape(nick)}</nick></join>')
+        iq = await self._request(_channel(channel), "set", payload)
+        return iq.findtext(f"{{{CORE}}}join/{{{CORE}}}nick")
+
+    async def leave(self, channel):
+        await self._request(_channel(channel), "set", f'<leave xmlns="{CORE}"/>')
+
+    async def _items(self, channel, node, limit=None):
+        maximum = "" if limit is None else f' max_items="{limit}"'
+        iq = await self._request(_channel(channel), "get",
+                                 f'<pubsub xmlns="{PUBSUB}"><items node="{NODES}{node}"'
+                                 f'{maximum}/></pubsub>')
+        return [item[0] for item in iq.findall(
+            f"{{{PUBSUB}}}pubsub/{{{PUBSUB}}}items/{{{PUBSUB}}}item") if len(item)]
+
+    async def participants(self, channel):
+        return [dict(jid=p.findtext(f"{{{CORE}}}jid"), nick=p.findtext(f"{{{CORE}}}nick"))
+                for p in await self._items(channel, "participants")]
+
+    async def history(self, channel, limit=20):
+        if not isinstance(limit, int) or not 1 <= limit <= 200:
+            raise ValueError("limit must be 1 to 200")
+        # Archived messages can retain the author's full JID in "from".
+        room = _channel(channel)
+        return [_message(m, room) for m in await self._items(room, "messages", limit)]
+
+    async def send(self, channel, body):
+        """Wait for the channel's submission-id echo. Never retry automatically."""
+        if not body.strip():
+            raise ValueError("empty message")
+        echo = await self._request(_channel(channel), "groupchat",
+                                   f"<body>{escape(body)}</body>")
+        return echo.get("id")
+
+    async def receive(self):
+        if self.failure and self.inbox.empty():
+            raise self.failure
+        message = await self.inbox.get()
+        if message is None:
+            raise self.failure
+        return message
+
+
+@asynccontextmanager
+async def _session(conn, jid, password, timeout):
+    user, _, domain = jid.partition("@")
+    if not user or domain != DOMAIN or not password or "\0" in user + password:
+        raise ValueError(f"expected an account@{DOMAIN} and a password")
+    async with asyncio.timeout(timeout):
+        _, features = await conn.open(domain)
+        mechanisms = _xml(features).findall(f"{{{SASL}}}mechanisms/{{{SASL}}}mechanism")
+        if not any(m.text == "PLAIN" for m in mechanisms):
+            raise ProtocolError("PLAIN unavailable")
+        data = base64.b64encode(f"\0{user}\0{password}".encode()).decode()
+        await conn.send(f'<auth xmlns="{SASL}" mechanism="PLAIN">{data}</auth>')
+        if _xml(await conn.receive()).tag != f"{{{SASL}}}success":
+            raise ProtocolError("authentication failed")
+        _, features = await conn.open(domain)
+        if _xml(features).find(f"{{{BIND}}}bind") is None:
+            raise ProtocolError("missing resource binding")
+    client = Mix(conn, timeout)
+    reader = asyncio.create_task(client._read())
+    try:
+        reply = await client._request(None, "set",
+                                      f'<bind xmlns="{BIND}"><resource>kilo</resource></bind>')
+        client.jid = reply.findtext(f"{{{BIND}}}bind/{{{BIND}}}jid")
+        if not client.jid or not client.jid.startswith(jid + "/"):
+            raise ProtocolError("unexpected bound JID")
+        yield client
+        async with asyncio.timeout(timeout):
+            await conn.send(f'<close xmlns="{FRAMING}"/>')
+            await reader
+            conn.reader.finish()
+    finally:
+        reader.cancel()
+        await asyncio.gather(reader, return_exceptions=True)
+
+
+async def _no_redirect(*args):
+    raise ProtocolError("refusing redirect of authenticated WebSocket")
+
+
+@asynccontextmanager
+async def connect(jid, password, *, timeout=20):
+    """Connect only to the verified Swarm WSS endpoint."""
+    trace = aiohttp.TraceConfig()
+    trace.on_request_redirect.append(_no_redirect)
+    async with aiohttp.ClientSession(trace_configs=[trace]) as session:
+        async with asyncio.timeout(timeout):
+            ws = await session.ws_connect(ENDPOINT, protocols=[PROTOCOL], max_msg_size=1024 * 1024)
+        async with ws:
+            if ws.protocol != PROTOCOL:
+                raise ProtocolError(f"server did not select {PROTOCOL}")
+            async with _session(Connection(ws), jid, password, timeout) as client:
+                yield client
+
+
+async def run(args, password):
+    async with connect(args.jid, password) as client:
+        if args.command == "listen":
+            while True:
+                print(json.dumps(await client.receive()), flush=True)
+        params = [args.channel] if hasattr(args, "channel") else []
+        if args.command == "send":
+            params.append(args.body)
+        elif args.command == "join":
+            params.append(args.nick)
+        elif args.command == "history":
+            params.append(args.limit)
+        result = await getattr(client, args.command)(*params)
+        print(json.dumps(result))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--jid", default=os.environ.get("KILO_JID"))
+    commands = parser.add_subparsers(dest="command", required=True)
+    for action in ("channels", "join", "leave", "participants", "history", "send", "listen"):
+        sub = commands.add_parser(action)
+        if action not in ("channels", "listen"):
+            sub.add_argument("channel")
+        if action == "join":
+            sub.add_argument("nick")
+        elif action == "history":
+            sub.add_argument("--limit", type=int, default=20)
+    args = parser.parse_args()
+    if not args.jid:
+        parser.error("set KILO_JID or supply --jid")
+    password = os.environ.get("KILO_PASSWORD")
+    if not password:
+        if not sys.stdin.isatty():
+            parser.error("provide KILO_PASSWORD through the environment for noninteractive use")
+        password = getpass.getpass("Swarm password: ")
+    if args.command == "send":
+        args.body = sys.stdin.read()
+        if not args.body.strip():
+            parser.error("expected a message on standard input")
+    try:
+        asyncio.run(run(args, password))
+    except TimeoutError:
+        sys.exit("mix: timed out, check history before retrying a send")
+    except (ProtocolError, aiohttp.ClientError, OSError, ValueError) as error:
+        sys.exit(f"mix: {error}")
+
+
+if __name__ == "__main__":
+    main()
