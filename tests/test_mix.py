@@ -76,9 +76,10 @@ class Peer:
                 assert target == SERVICE
                 self.reply(f'<iq xmlns="{CLIENT}" type="result" from="other" id="{token}"/>')
                 payload = f'<query xmlns="{DISCO}"><item jid="{ROOM}"/></query>'
-            elif action == "{http://jabber.org/protocol/disco#info}query":
-                assert target == SERVICE
-                payload = '<query xmlns="http://jabber.org/protocol/disco#info"/>'
+            elif action == "{urn:xmpp:ping}ping":
+                assert target == "swarm.im"
+                assert stanza.get("type") == "get"
+                payload = ""
             elif target != ROOM:
                 self.reply(f'<iq xmlns="{CLIENT}" type="error" id="{token}"{sender}>'
                            '<error><forbidden xmlns="urn:ietf:params:xml:ns:xmpp-stanzas"/>'

@@ -124,17 +124,37 @@ async def consume(client, channels, inbox):
                   file=sys.stderr)
         inbox.store(history)
     while True:
-        idle = asyncio.timeout(10)
-        try:
-            async with idle:
-                msg = await client.receive()
-        except TimeoutError:
-            if not idle.expired():
-                raise
-            await client.keepalive()
-            continue
+        msg = await client.receive()
         if msg["channel"] in channels:
             inbox.store([msg])
+
+
+PING_INTERVAL = 10
+
+
+async def ping_server(client):
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + PING_INTERVAL
+    while True:
+        await asyncio.sleep(deadline - loop.time())
+        # Keep a fixed cadence independent of message traffic and reply latency.
+        deadline += PING_INTERVAL
+        async with asyncio.timeout_at(deadline):
+            await client.keepalive()
+
+
+async def run_session(client, channels, inbox):
+    tasks = [asyncio.create_task(consume(client, channels, inbox)),
+             asyncio.create_task(ping_server(client))]
+    try:
+        await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        for task in tasks:
+            if task.done():
+                task.result()
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
 
 
 async def receive(jid, password, channels, inbox):
@@ -145,7 +165,7 @@ async def receive(jid, password, channels, inbox):
         try:
             async with connect(jid, password, resource="kilo-inbox") as client:
                 started = loop.time()
-                await consume(client, channels, inbox)
+                await run_session(client, channels, inbox)
         except AuthenticationError:
             raise
         except (ProtocolError, aiohttp.ClientError, OSError) as exc:

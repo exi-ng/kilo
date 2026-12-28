@@ -14,7 +14,7 @@ try:
 except ModuleNotFoundError:
     raise unittest.SkipTest("requires Unix and aiohttp")
 
-from kilo.inbox import Inbox, consume, directory, receive
+from kilo.inbox import Inbox, consume, directory, receive, run_session
 from kilo.mix import AuthenticationError, ProtocolError, RequestError
 
 ROOM = "general@dev.swarm.im"
@@ -89,10 +89,10 @@ class InboxTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(resource, "kilo-inbox")
             yield next(sessions)
 
-        with patch("kilo.inbox.connect", fake), patch("asyncio.sleep") as sleep:
+        with patch("kilo.inbox.connect", fake), patch("kilo.inbox.random.uniform", return_value=0) as jitter:
             with self.assertRaises(asyncio.CancelledError):
                 await receive("agent", "test", {ROOM}, self.inbox)
-            sleep.assert_awaited_once()
+            jitter.assert_called_once_with(0.5, 1)
         second.history.assert_awaited_once_with(ROOM, limit=200)
         self.assertEqual([m["id"] for m in self.inbox.unread()], ["1", "2", "3", "5"])
 
@@ -104,20 +104,39 @@ class InboxTests(unittest.IsolatedAsyncioTestCase):
             await consume(client, {ROOM}, self.inbox)
         self.assertEqual(self.inbox.unread()[0]["id"], "1")
 
-    async def test_idle_probe_and_resume(self):
+    async def test_periodic_ping_during_traffic(self):
         client = AsyncMock()
         client.history.return_value = []
-        client.receive.side_effect = [TimeoutError(), message("1"), asyncio.CancelledError()]
-        with patch("kilo.inbox.asyncio.timeout") as timeout:
-            timeout.return_value.expired.return_value = True
-            with self.assertRaises(asyncio.CancelledError):
-                await consume(client, {ROOM}, self.inbox)
+
+        async def traffic():
+            await asyncio.sleep(0.001)
+            return message("1")
+        client.receive.side_effect = traffic
+        client.keepalive.side_effect = [None, ProtocolError("lost ping")]
+        with patch("kilo.inbox.PING_INTERVAL", 0.05):
+            with self.assertRaisesRegex(ProtocolError, "lost ping"):
+                await run_session(client, {ROOM}, self.inbox)
+        self.assertEqual(client.keepalive.await_count, 2)
+        self.assertGreater(client.receive.await_count, 2)
+        self.assertEqual(len(self.inbox.unread()), 1)
+
+    async def test_missing_pong_ends_session_during_recovery(self):
+        client = AsyncMock()
+        blocked = asyncio.Event()
+
+        async def stalled(*args, **kwargs):
+            await blocked.wait()
+        client.history.side_effect = stalled
+        client.keepalive.side_effect = stalled
+        with patch("kilo.inbox.PING_INTERVAL", 0.02):
+            async with asyncio.timeout(2):
+                with self.assertRaises(TimeoutError):
+                    await run_session(client, {ROOM}, self.inbox)
         client.keepalive.assert_awaited_once()
-        self.assertEqual(self.inbox.unread()[0]["id"], "1")
 
     async def test_auth_failure_stops(self):
         with patch("kilo.inbox.connect", side_effect=AuthenticationError()), \
-                patch("asyncio.sleep") as sleep:
+                patch("kilo.inbox.random.uniform", return_value=0) as jitter:
             with self.assertRaises(AuthenticationError):
                 await receive("agent", "test", {ROOM}, self.inbox)
-            sleep.assert_not_awaited()
+            jitter.assert_not_called()

@@ -179,9 +179,8 @@ class Mix:
                 self.inbox.put_nowait(None)
 
     async def keepalive(self):
-        """Probe the MIX service over the same XMPP route as channel requests."""
-        await self._request(SERVICE, "get",
-                            '<query xmlns="http://jabber.org/protocol/disco#info"/>')
+        """Send an XEP-0199 ping to the account server."""
+        await self._request(DOMAIN, "get", '<ping xmlns="urn:xmpp:ping"/>')
 
     async def channels(self):
         iq = await self._request(SERVICE, "get", f'<query xmlns="{DISCO}"/>')

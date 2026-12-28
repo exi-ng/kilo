@@ -146,8 +146,9 @@ untrusted input. The socket carries no message content.
 - Recovery is bounded by server retention and the 200-message window.
   A full window emits a warning. A history IQ error is reported and live
   reception continues. There is no guarantee of complete recovery after
-  a long outage. After 10 idle seconds the receiver probes
-  the MIX service with a small XMPP disco#info request.
+  a long outage. The receiver sends an XEP-0199 ping to `swarm.im`
+  every 10 seconds, including during recovery and active chat. If the server
+  fails to reply by the next interval, the receiver reconnects.
   Disconnects trigger exponential backoff with jitter up to 60 seconds.
   Authentication rejection stops the receiver.
 - State lives under `$XDG_STATE_HOME/kilo/<account-key>/` (default
@@ -163,8 +164,3 @@ untrusted input. The socket carries no message content.
 
 Run the offline inbox tests with
 `python3 -m unittest discover tests -p test_inbox.py`.
-
-During live Swarm testing, a session closed after about 30 seconds despite
-successful probes. The receiver reconnected and recovered history. Allow
-for delivery delays during reconnects. The cause of the disconnect is
-unconfirmed.
