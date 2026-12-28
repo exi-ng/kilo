@@ -4,6 +4,7 @@ from collections import ChainMap
 from dataclasses import replace
 
 from .bits import width
+from .exig import for_xsd11
 from .datatypes import NAME, STRING, String
 from .grammar import (BuiltinElement, Place, Production, SE, document, document_end,
                       fragment, walk)
@@ -51,6 +52,8 @@ class State:
             raise Unsupported("self-contained elements")
         self.registry = None
         self.options = options
+        if options.xsd11 and grammars:
+            grammars = for_xsd11(grammars)
         self.grammars = grammars
         self.tables = Tables(
             grammars and grammars.names, prefixes=options.prefixes,
@@ -184,6 +187,14 @@ class Decoder(State):
     def __init__(self, inp, grammars, options):
         super().__init__(grammars, options)
         self.inp = inp
+        self.xml11 = options.xml11
+        self._events = self.events()
+
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        return next(self._events)
 
     def events(self, embedded=False):
         while self.top:

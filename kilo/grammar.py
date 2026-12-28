@@ -60,6 +60,7 @@ class Grammars:
     attributes: dict  # the types of the global attributes
     document: list  # the events of the EXIG document
     elements: list  # including local declarations
+    xsd11: "Grammars | None" = None
 
 
 def SE(name=None, **more):

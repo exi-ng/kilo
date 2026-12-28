@@ -17,6 +17,47 @@ python3 -m unittest discover tests
 `encode --help` lists the rest. `--trim` leaves out indentation, and `-g` takes a
 grammar from an `.exig` file or an EXIG document in place of learning one.
 
+## XML and XSD versions
+
+The two versions are independent per document and default to 1.0. Kilo reads
+the XML declaration. Select XSD 1.1 with `--xsd11` or `Options(xsd11=True)`.
+
+```sh
+python3 -m kilo encode --xsd11 input.xml -o output.exi
+python3 -m kilo decode output.exi
+```
+
+```python
+from kilo import Options, decode, encode, read_xml, write_xml
+from kilo.learn import learn
+
+events = read_xml(b'<?xml version="1.1"?><v>&#8;</v>')
+data = encode(events, learn(events), Options(xsd11=True))
+print(write_xml(decode(data)))
+```
+
+`read_xml`, `decode` and the preview reader's `doc.events` carry the XML version.
+When building events by hand or copying them to a plain list, pass
+`Options(xml11=True)` when encoding and `xml11=True` to `write_xml` when
+serializing. XML 1.1 handles restricted character references, line endings,
+supplementary names and prefix undeclarations. Use `prefixes=True` to retain
+namespace declarations. XML 1.1 DTDs are unsupported.
+
+XSD 1.1 changes the handling of year zero, signed floating-point zero and
+`+INF`. The built-in types available through `xsi:type` include
+`dateTimeStamp`, `yearMonthDuration` and `dayTimeDuration`. A single-document
+EXIG 2 grammar can declare these directly in `simpleTypes`. The timestamp
+requires a timezone and durations use the EXI string representation.
+Use strict schema-informed encoding to reject values outside the declared
+datatype. Loose encoding can fall back to strings. Schema-less grammar 0 in
+the connection preview has no XSD type declarations.
+
+These are experimental Kilo wire choices. The preview uses its `preserve/xml11`
+option. Other version flags use the options metadata wildcard with namespace
+`urn:exi-ng:kilo:versions`. The XSD 1.1 flag selects the extended EXIG 2
+grammar and reserves mantissa 0 with exponent -1 for negative zero.
+Existing EXI 1 files and the default EXI 2 event codes are unchanged.
+
 ## EXI 2 connection preview (91)
 
 Use one writer and one reader per direction. Each grammar takes the next number
@@ -140,7 +181,8 @@ Kilo had to choose something for these, and each is open:
 ## What it leaves out
 
 Self-contained elements, DTDs and entity references, datatype representation
-maps, compression, XML 1.1 and full XSD 1.1 support. It has no limits against hostile
+maps, compression and full XSD validation (including assertions and type
+alternatives). It has no limits against hostile
 input, so do not give it files from strangers.
 
 It has no XSD compiler either. `exi compile` in

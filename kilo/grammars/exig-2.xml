@@ -48,6 +48,8 @@
       <local>content</local>
       <local>date</local>
       <local>dateTime</local>
+      <local>dateTimeStamp</local>
+      <local>dayTimeDuration</local>
       <local>decimal</local>
       <local>ee</local>
       <local>element</local>
@@ -89,6 +91,7 @@
       <local>unsignedInteger</local>
       <local>uri</local>
       <local>value</local>
+      <local>yearMonthDuration</local>
     </uri>
   </strings>
   <simpleTypes>
@@ -100,9 +103,9 @@
   </simpleTypes>
   <elementSets>
     <set>27 28 29</set>
-    <set>5 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 30 31</set>
-    <set>46 47 48 49 50 51 52 53 54</set>
-    <set>42 43 44</set>
+    <set>5 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 30 31 33 34 35</set>
+    <set>49 50 51 52 53 54 55 56 57</set>
+    <set>45 46 47</set>
   </elementSets>
   <attributes>
     <attribute local="0" type="15" uri="0"/>
@@ -179,12 +182,12 @@
       <attributes>1 4 8 20</attributes>
       <content>
         <state>
-          <se element="40" next="1"/>
-          <se element="41" next="1"/>
+          <se element="43" next="1"/>
+          <se element="44" next="1"/>
           <seSet next="2" set="3"/>
         </state>
         <state>
-          <se element="41"/>
+          <se element="44"/>
           <seSet next="2" set="3"/>
         </state>
         <state>
@@ -205,28 +208,28 @@
           <se element="4" next="2"/>
         </state>
         <state>
-          <se element="33" next="3"/>
+          <se element="36" next="3"/>
         </state>
         <state>
-          <se element="35" next="4"/>
+          <se element="38" next="4"/>
         </state>
         <state>
-          <se element="37" next="5"/>
-          <se element="38" next="6"/>
+          <se element="40" next="5"/>
+          <se element="41" next="6"/>
         </state>
         <state>
-          <se element="38" next="6"/>
+          <se element="41" next="6"/>
         </state>
         <state>
-          <se element="55" next="7"/>
+          <se element="58" next="7"/>
         </state>
         <state>
-          <se element="57" next="8"/>
-          <se element="59" next="8"/>
+          <se element="60" next="8"/>
+          <se element="62" next="8"/>
           <ee/>
         </state>
         <state>
-          <se element="59"/>
+          <se element="62"/>
           <ee/>
         </state>
       </content>
@@ -296,7 +299,7 @@
     <type>
       <content>
         <state>
-          <se element="34"/>
+          <se element="37"/>
           <ee/>
         </state>
       </content>
@@ -304,7 +307,7 @@
     <type>
       <content>
         <state>
-          <se element="36"/>
+          <se element="39"/>
           <ee/>
         </state>
       </content>
@@ -316,7 +319,7 @@
     <type>
       <content>
         <state>
-          <se element="39"/>
+          <se element="42"/>
           <ee/>
         </state>
       </content>
@@ -336,10 +339,10 @@
     <type>
       <content>
         <state>
-          <se element="45" next="1"/>
+          <se element="48" next="1"/>
         </state>
         <state>
-          <se element="45"/>
+          <se element="48"/>
           <ee/>
         </state>
       </content>
@@ -379,7 +382,7 @@
     <type>
       <content>
         <state>
-          <se element="56"/>
+          <se element="59"/>
           <ee/>
         </state>
       </content>
@@ -391,10 +394,10 @@
     <type>
       <content>
         <state>
-          <se element="58" next="1"/>
+          <se element="61" next="1"/>
         </state>
         <state>
-          <se element="58"/>
+          <se element="61"/>
           <ee/>
         </state>
       </content>
@@ -405,66 +408,69 @@
     </type>
   </types>
   <elements>
-    <element local="40" type="54" uri="4"/>
-    <element local="57" type="51" uri="4"/>
-    <element local="63" type="55" uri="4"/>
-    <element local="44" type="39" uri="4"/>
-    <element local="54" type="49" uri="4"/>
-    <element local="56" type="56" uri="4"/>
+    <element local="42" type="54" uri="4"/>
+    <element local="59" type="51" uri="4"/>
+    <element local="65" type="55" uri="4"/>
+    <element local="46" type="39" uri="4"/>
+    <element local="56" type="49" uri="4"/>
+    <element local="58" type="56" uri="4"/>
     <element local="20" type="39" uri="4"/>
     <element local="16" type="46" uri="4"/>
     <element local="17" type="46" uri="4"/>
-    <element local="42" type="46" uri="4"/>
-    <element local="62" type="46" uri="4"/>
+    <element local="44" type="46" uri="4"/>
+    <element local="64" type="46" uri="4"/>
     <element local="18" type="57" uri="4"/>
-    <element local="24" type="46" uri="4"/>
-    <element local="32" type="46" uri="4"/>
-    <element local="41" type="46" uri="4"/>
+    <element local="26" type="46" uri="4"/>
+    <element local="34" type="46" uri="4"/>
+    <element local="43" type="46" uri="4"/>
     <element local="15" type="46" uri="4"/>
-    <element local="36" type="46" uri="4"/>
-    <element local="37" type="46" uri="4"/>
+    <element local="38" type="46" uri="4"/>
+    <element local="39" type="46" uri="4"/>
     <element local="22" type="46" uri="4"/>
     <element local="23" type="46" uri="4"/>
-    <element local="34" type="46" uri="4"/>
+    <element local="36" type="46" uri="4"/>
+    <element local="37" type="46" uri="4"/>
     <element local="35" type="46" uri="4"/>
-    <element local="33" type="46" uri="4"/>
-    <element local="59" type="46" uri="4"/>
-    <element local="45" type="58" uri="4"/>
-    <element local="47" type="59" uri="4"/>
-    <element local="55" type="48" uri="4"/>
-    <element local="58" type="60" uri="4"/>
-    <element local="46" type="61" uri="4"/>
-    <element local="30" type="46" uri="4"/>
-    <element local="43" type="62" uri="4"/>
-    <element local="31" type="63" uri="4"/>
-    <element local="64" type="39" uri="4"/>
-    <element local="27" type="64" uri="4"/>
-    <element local="53" type="47" uri="4"/>
+    <element local="61" type="46" uri="4"/>
+    <element local="47" type="58" uri="4"/>
+    <element local="49" type="59" uri="4"/>
+    <element local="57" type="48" uri="4"/>
+    <element local="60" type="60" uri="4"/>
+    <element local="48" type="61" uri="4"/>
+    <element local="32" type="46" uri="4"/>
+    <element local="45" type="62" uri="4"/>
+    <element local="33" type="63" uri="4"/>
+    <element local="66" type="39" uri="4"/>
+    <element local="24" type="46" uri="4"/>
+    <element local="25" type="46" uri="4"/>
+    <element local="67" type="46" uri="4"/>
+    <element local="29" type="64" uri="4"/>
+    <element local="55" type="47" uri="4"/>
     <element local="14" type="65" uri="4"/>
     <element local="12" type="66" uri="4"/>
     <element local="13" type="47" uri="4"/>
-    <element local="61" type="67" uri="4"/>
-    <element local="60" type="52" uri="4"/>
+    <element local="63" type="67" uri="4"/>
+    <element local="62" type="52" uri="4"/>
     <element local="14" type="68" uri="4"/>
     <element local="8" type="69" uri="4"/>
-    <element local="29" type="46" uri="4"/>
-    <element local="48" type="70" uri="4"/>
+    <element local="31" type="46" uri="4"/>
+    <element local="50" type="70" uri="4"/>
     <element local="21" type="71" uri="4"/>
-    <element local="55" type="50" uri="4"/>
-    <element local="49" type="72" uri="4"/>
-    <element local="51" type="73" uri="4"/>
-    <element local="52" type="74" uri="4"/>
-    <element local="50" type="75" uri="4"/>
-    <element local="25" type="46" uri="4"/>
+    <element local="57" type="50" uri="4"/>
+    <element local="51" type="72" uri="4"/>
+    <element local="53" type="73" uri="4"/>
+    <element local="54" type="74" uri="4"/>
+    <element local="52" type="75" uri="4"/>
+    <element local="27" type="46" uri="4"/>
     <element local="19" type="76" uri="4"/>
     <element local="9" type="77" uri="4"/>
     <element local="11" type="78" uri="4"/>
     <element local="10" type="79" uri="4"/>
-    <element local="28" type="80" uri="4"/>
-    <element local="26" type="81" uri="4"/>
-    <element local="39" type="82" uri="4"/>
+    <element local="30" type="80" uri="4"/>
+    <element local="28" type="81" uri="4"/>
+    <element local="41" type="82" uri="4"/>
     <element local="12" type="83" uri="4"/>
-    <element local="38" type="43" uri="4"/>
+    <element local="40" type="43" uri="4"/>
   </elements>
   <global>0</global>
 </grammars>

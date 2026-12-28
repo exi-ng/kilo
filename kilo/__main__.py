@@ -3,6 +3,7 @@
 import argparse
 import sys
 from dataclasses import asdict
+from xml.parsers.expat import ExpatError
 
 from . import codec, exig, stream
 from .bits import BitWriter
@@ -24,6 +25,7 @@ def main():
         return p
 
     p = command("encode", "XML to EXI 2")
+    p.add_argument("--xsd11", action="store_true", help="use XSD 1.1 datatypes")
     p.add_argument("--trim", action="store_true",
                    help="leave out white space beside elements")
     p.add_argument("--untyped", action="store_true",
@@ -41,7 +43,7 @@ def main():
     args = parser.parse_args()
     try:
         write(args.output, globals()[args.command](args, read(args.input)))
-    except (ValueError, EOFError, Unsupported, OSError) as error:
+    except (ValueError, EOFError, Unsupported, OSError, ExpatError) as error:
         sys.exit(f"kilo: {error}")
 
 
@@ -83,7 +85,7 @@ def encode(args, octets):
              or args.prefixes
              or not args.grammar and uses_xsi(events))
     return stream.encode(events, grammars, Options(
-        strict=not loose, comments=args.comments, pis=args.pis,
+        strict=not loose, xsd11=args.xsd11, comments=args.comments, pis=args.pis,
         prefixes=args.prefixes))
 
 
@@ -112,7 +114,8 @@ def info(args, octets):
         start = opened.inp.position // 8
         out = BitWriter()
         codec.encode_body(out, opened.grammars.document,
-                          exig.shipped("exig-2"), Options(strict=True))
+                          exig.shipped("exig-2", xsd11=opened.options.xsd11),
+                          Options(strict=True))
         out.align()
         lines += [f"header     {start - len(out.octets)} octets",
                   f"grammar    {len(out.octets)} octets",

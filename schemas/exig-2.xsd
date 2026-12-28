@@ -172,6 +172,9 @@
           <xs:attribute name="whiteSpace" type="g:WhiteSpace"/>
         </xs:complexType>
       </xs:element>
+      <xs:element name="dateTimeStamp" type="g:Empty"/>
+      <xs:element name="dayTimeDuration" type="g:Empty"/>
+      <xs:element name="yearMonthDuration" type="g:Empty"/>
     </xs:choice>
   </xs:complexType>
 

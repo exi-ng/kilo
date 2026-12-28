@@ -1,6 +1,9 @@
 """Whole EXI streams: the header (EXI 1.0 §5), a grammar and a document."""
 
+from dataclasses import replace
+
 from . import exig
+from .names import QName
 from .bits import BitReader, BitWriter, ByteReader, ByteWriter
 from .codec import Decoder, decode_body, encode_body
 from .options import Options, Unsupported
@@ -15,12 +18,14 @@ def encode(events, grammars, options=Options()):
     The grammar is an EXIG document, strict, in grammar 0. It starts and
     ends at an octet, so that it can be hashed, cut out or kept.
     """
+    options = document_options(events, options)
     if options.grammar_id is not None or options.byte_aligned:
         raise Unsupported("named grammar or byte alignment in single-document EXI 2")
     out = BitWriter()
     put_header(out, 2, None if options == Options() else options)
     out.align()
-    encode_body(out, grammars.document, exig.shipped("exig-2"), STRICT)
+    zero = exig.shipped("exig-2", xsd11=options.xsd11)
+    encode_body(out, grammars.document, zero, STRICT)
     out.align()
     encode_body(out, events, grammars, options)
     out.align()
@@ -29,6 +34,8 @@ def encode(events, grammars, options=Options()):
 
 def encode_1(events, grammars=None, options=Options(), *, bare=False):
     """An EXI 1.0 stream. A `bare` one does not carry its options."""
+    if options.xml11 or options.xsd11 or getattr(events, "xml11", False):
+        raise Unsupported("version options require EXI 2")
     out = BitWriter()
     put_header(out, 1, None if bare else options)
     if options.byte_aligned:
@@ -47,19 +54,21 @@ def decode(octets, grammars=None, options=None):
     An EXI 1 stream needs the grammars and options it was made with, where
     its header does not give them.
     """
-    return open_stream(octets, grammars, options).events()
+    return open_stream(octets, grammars, options)
 
 
 def open_stream(octets, grammars=None, options=None):
     """The `Decoder` of a stream, at the start of its document."""
     version, sent, inp = get_header(octets)
     options = sent or options or Options()
+    if version == 1 and (options.xml11 or options.xsd11):
+        raise Unsupported("version options require EXI 2")
     if version == 2:
         if options.grammar_id is not None:
             raise Unsupported("an EXI 2 stream that names its grammar")
         inp.align()
-        grammars = exig.grammars(
-            decode_body(inp, exig.shipped("exig-2"), STRICT))
+        zero = exig.shipped("exig-2", xsd11=options.xsd11)
+        grammars = exig.grammars(decode_body(inp, zero, STRICT))
         inp.align()
     elif options.grammar_id == "" and grammars is None:
         grammars = exig.shipped("empty")
@@ -80,6 +89,8 @@ def read_exig(octets):
 
 # Where each option is in the options document, in document order.
 _PLACES = {
+    "xml11": ("lesscommon", "uncommon", "xml11"),
+    "xsd11": ("lesscommon", "uncommon", "xsd11"),
     "byte_aligned": ("lesscommon", "uncommon", "alignment", "byte"),
     "self_contained": ("lesscommon", "uncommon", "selfContained"),
     "value_max_length": ("lesscommon", "uncommon", "valueMaxLength"),
@@ -108,7 +119,7 @@ def put_header(out, version, options=None):
     out.bits(0, 1)  # a final version, not a preview
     out.bits(version - 1, 4)
     if options is not None:
-        encode_body(out, exig.tree_events(_document(options), OPTIONS_URI),
+        encode_body(out, option_events(_document(options)),
                     exig.shipped("options"), STRICT)
 
 
@@ -127,7 +138,30 @@ def get_header(octets):
     if not has_options:
         return version, None, inp
     events = decode_body(inp, exig.shipped("options"), STRICT)
-    return version, _options(exig.tree(events)), inp
+    return version, _options(option_tree(events)), inp
+
+
+def document_options(events, options):
+    return replace(options, xml11=True) if getattr(events, "xml11", False) else options
+
+
+# Private options use the EXI metadata wildcard. Preview XML 1.1 has its
+# own production under preserve instead.
+_VERSION_URI = "urn:exi-ng:kilo:versions"
+
+
+def option_events(header, *, preview=False):
+    for e in exig.tree_events(header, OPTIONS_URI):
+        if e.kind == "SE" and (e.name.local == "xsd11" or
+                               e.name.local == "xml11" and not preview):
+            e = e._replace(name=QName(_VERSION_URI, e.name.local))
+        yield e
+
+
+def option_tree(events):
+    return exig.tree(e._replace(name=QName("", "?"))
+                     if e.kind == "SE" and e.name.uri not in (OPTIONS_URI, _VERSION_URI)
+                     else e for e in events)
 
 
 def _document(options, places=_PLACES):

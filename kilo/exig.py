@@ -99,14 +99,34 @@ def grammars(events):
 
 
 @cache
-def shipped(name):
+def shipped(name, *, xsd11=False):
     """One of the grammars Kilo comes with: exig-1, exig-2 or options."""
     file = resources.files(__package__) / "grammars" / f"{name}.xml"
-    return grammars(read_xml(file.read_bytes(), trim=True))
+    events = read_xml(file.read_bytes(), trim=True)
+    if name == "exig-2" and not xsd11:
+        # Keep EE in its original position for the 1.0 simpleTypes grammar.
+        root = tree(events)
+        schema = _Builder(root)
+        declarations = schema.part["elements"].children
+        for group in schema.part["elementSets"]:
+            group.text = " ".join(str(i) for i in group.numbers()
+                                  if schema.name(declarations[i]).local
+                                  not in dt.XSD11_EXTRA)
+        events = tree_events(root, DRAFT_2)
+    return grammars(events)
+
+
+def for_xsd11(grammar):
+    """Bind the same EXIG numbers to XSD 1.1 without changing the original."""
+    if grammar.xsd11 is None:
+        builder = _Builder(tree(grammar.document), xsd11=True)
+        grammar.xsd11 = builder.grammars(grammar.document)
+    return grammar.xsd11
 
 
 class _Builder:
-    def __init__(self, document):
+    def __init__(self, document, xsd11=False):
+        self.xsd11 = xsd11
         self.document = document
         self.part = {node.tag: node for node in document}
         self.builtin = document.true("builtinTypes")
@@ -126,7 +146,7 @@ class _Builder:
         return QName(uri, local_names[node.number("local")])
 
     def grammars(self, events):
-        self.simple = [dt.builtin(n) for n in XSD_TYPES] \
+        self.simple = [dt.builtin(n, xsd11=self.xsd11) for n in XSD_TYPES] \
             if self.builtin else []
         nodes = self.part["simpleTypes"].children
         first = len(self.simple)
@@ -157,6 +177,14 @@ class _Builder:
         else:
             top = [self.elements[int(n.text)]
                    for n in self.document if n.tag == "global"]
+        # Additional named types are available to xsi:type without shifting
+        # any EXIG indices, including those of user-defined types.
+        if self.xsd11 and self.builtin:
+            for name in dt.XSD11_EXTRA:
+                end = State([Production("EE")])
+                simple = dt.builtin(name, xsd11=True)
+                start = State([Production("CH", type=simple, next=end)])
+                self.types.append(Type(QName(XSD, name), start, start))
         return Grammars(
             names=self.names,
             types={t.name: t for t in self.types if t.name},
@@ -204,6 +232,8 @@ class _Builder:
                                          node.number("maxInclusive"))
             case "list":
                 return dt.List(self.simple[node.number("itemType")])
+            case "dateTimeStamp" | "dayTimeDuration" | "yearMonthDuration":
+                return dt.builtin(node.tag, xsd11=True)
             case "number":
                 return Number(node.number("places"), node.true("signed"))
             case "pieces":
@@ -218,7 +248,7 @@ class _Builder:
                 return dt.Enumeration([v.text for v in node],
                                       self.simple[node.number("base")])
             case kind:
-                return dt.builtin(kind)
+                return dt.builtin(kind, xsd11=self.xsd11)
 
     def piece(self, p, to):
         match p.tag:

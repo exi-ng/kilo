@@ -22,3 +22,5 @@ class Options:
     # EXI 1's schemaId: "" means the built-in types alone.
     grammar_id: str | None = None
     byte_aligned: bool = False
+    xml11: bool = False
+    xsd11: bool = False

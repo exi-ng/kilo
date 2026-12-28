@@ -8,10 +8,16 @@ from . import exig
 from .bits import BitReader, BitWriter, ByteReader, ByteWriter
 from .codec import Decoder, Encoder, MissingGrammar, decode_body, encode_body
 from .options import Options, Unsupported
-from .stream import (OPTIONS_URI, STRICT, _PLACES, _document, _find, _options,
-                     read_exig)
+from .xmltext import Events
+from .stream import (STRICT, _PLACES, _document, _find, _options,
+                     document_options, option_events, option_tree, read_exig)
 
-_PLACES_2 = dict(_PLACES, grammar_id=("common", "grammar"))
+_PLACES_2 = {}
+for field, path in _PLACES.items():
+    if field != "xml11":
+        _PLACES_2[field] = ("common", "grammar") if field == "grammar_id" else path
+    if field == "pis":
+        _PLACES_2["xml11"] = ("lesscommon", "preserve", "xml11")
 
 
 class Document(NamedTuple):
@@ -47,6 +53,7 @@ class StreamWriter:
     def document(self, events, grammar=0, options=Options(), *, length=True,
                  extensions=None):
         """Map extension element QNames to grammar numbers at wildcards."""
+        options = document_options(events, options)
         _check(options)
         if not 0 <= grammar < len(self.grammars):
             raise ValueError("undeclared grammar")
@@ -57,7 +64,7 @@ class StreamWriter:
                                _PLACES_2)
             if extensions:
                 _embed(header)
-            encode_body(out, exig.tree_events(header, OPTIONS_URI),
+            encode_body(out, option_events(header, preview=True),
                         exig.shipped("options-2"), STRICT)
             out.align()
             tag |= 1
@@ -175,14 +182,12 @@ class StreamReader:
         number = 0
         embed = False
         if tag & 1:
-            header = exig.tree(decode_body(inp, exig.shipped("options-2"), STRICT))
+            header = option_tree(decode_body(inp, exig.shipped("options-2"), STRICT))
             _align(inp)
             options = _options(header, _PLACES_2)
             number = int(options.grammar_id or 0)
             options = replace(options, grammar_id=None)
             embed = _find(header, ("lesscommon", "uncommon", "embed")) is not None
-            if _find(header, ("lesscommon", "preserve", "xml11")) is not None:
-                raise Unsupported("XML 1.1")
         if number >= len(self.grammars):
             raise ValueError("undeclared grammar")
         grammar = self.grammars[number]
@@ -192,7 +197,7 @@ class StreamReader:
         decoder = Decoder(body, grammar, options)
         if embed:
             decoder.registry = self.grammars
-        events = list(decoder.events())
+        events = Events(decoder, options.xml11)
         inp.position = body.position
         _align(inp)
         return Document(number, options, events, embed)

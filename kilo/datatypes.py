@@ -8,6 +8,7 @@ Each datatype has three methods:
 """
 
 import base64
+from calendar import monthrange
 import re
 
 from .bits import width
@@ -152,11 +153,16 @@ class Decimal(Datatype):
 
 class Float(Datatype):
     charset = "\t\n\r +-.0123456789EFINae"
+    def __init__(self, xsd11=False):
+        self.xsd11 = xsd11
+
     SPECIAL = -(1 << 14)  # the exponent of INF, -INF and NaN
 
     def parse(self, text):
         text = text.strip(SPACE)
         special = {"INF": 1, "+INF": 1, "-INF": -1, "NaN": 0}
+        if text == "+INF" and not self.xsd11:
+            raise ValueError("+INF requires XSD 1.1")
         if text in special:
             return special[text], self.SPECIAL
         match = re.fullmatch(
@@ -166,7 +172,8 @@ class Float(Datatype):
         fraction = match[3] or ""
         digits = (match[2] + fraction).rstrip("0")
         if not digits.strip("0"):
-            return 0, 0
+            # Kilo XSD 1.1 convention: distinguish negative zero by exponent.
+            return 0, -1 if self.xsd11 and match[1] == "-" else 0
         zeros = len(match[2] + fraction) - len(digits)
         exponent = int(match[4] or 0) - len(fraction) + zeros
         if not self.SPECIAL < exponent < -self.SPECIAL:
@@ -182,7 +189,7 @@ class Float(Datatype):
         if exponent == self.SPECIAL:
             return {1: "INF", -1: "-INF"}.get(mantissa, "NaN")
         if mantissa == 0:
-            return "0.0E0"
+            return "-0.0E0" if self.xsd11 and exponent == -1 else "0.0E0"
         sign = "-" if mantissa < 0 else ""
         written = str(abs(mantissa))
         digits = written.rstrip("0")
@@ -219,6 +226,36 @@ class Base64Binary(HexBinary):
         return base64.b64encode(value).decode()
 
 
+class Duration(String):
+    """Duration subtypes retain the EXI string representation."""
+
+    def __init__(self, kind):
+        super().__init__()
+        months = r"(?:[0-9]+Y)?(?:[0-9]+M)?"
+        days = (r"(?:[0-9]+D)?(?:T(?=[0-9.])(?:[0-9]+H)?(?:[0-9]+M)?"
+                r"(?:(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)S)?)?")
+        parts = {"yearMonthDuration": months, "dayTimeDuration": days,
+                 "duration": months + days}
+        self.pattern = re.compile(r"-?P(?=[0-9T])" + parts[kind])
+
+    def parse(self, text):
+        text = text.strip(SPACE)
+        if not self.pattern.fullmatch(text):
+            raise ValueError("invalid duration")
+        return text
+
+    def get(self, inp, tables, name):
+        return self.parse(super().get(inp, tables, name))
+
+
+class EmptyType(Datatype):
+    def parse(self, text):
+        raise ValueError("type has no constructible values")
+
+    def get(self, inp, tables, name):
+        raise ValueError("type has no constructible values")
+
+
 class DateTime(Datatype):
     """The eight date and time types (§7.1.8).
 
@@ -238,8 +275,10 @@ class DateTime(Datatype):
              r"(?:\.(?P<fraction>[0-9]+))?",
     }
 
-    def __init__(self, kind):
-        self.form = self.KINDS[kind]
+    def __init__(self, kind, xsd11=False):
+        self.xsd11 = xsd11
+        self.timestamp = kind == "dateTimeStamp"
+        self.form = self.KINDS["dateTime" if self.timestamp else kind]
         pattern = "".join(self.PARTS.get(c, c) for c in self.form)
         self.pattern = re.compile(
             pattern + r"(?P<zone>Z|[+-][0-9]{2}:[0-9]{2})?")
@@ -249,6 +288,16 @@ class DateTime(Datatype):
         if not match:
             raise ValueError("not a date or time of this kind")
         part = {"month": 0, "day": 0, "fraction": None, **match.groupdict()}
+        year = part.get("year", "").lstrip("-")
+        if len(year) > 4 and year.startswith("0"):
+            raise ValueError("leading zero in expanded year")
+        zone = part["zone"]
+        if self.timestamp and not zone:
+            raise ValueError("dateTimeStamp requires a timezone")
+        if zone and zone != "Z":
+            hours, minutes = int(zone[1:3]), int(zone[4:])
+            if hours > 14 or minutes >= 60 or hours == 14 and minutes:
+                raise ValueError("timezone out of range")
         for key in ("year", "month", "day", "hour", "minute", "second"):
             part[key] = int(part.get(key) or 0)
         if (part["month"] > 12 or part["day"] > 31 or part["hour"] > 24
@@ -256,6 +305,15 @@ class DateTime(Datatype):
                 or "M" in self.form and not part["month"]
                 or "D" in self.form and not part["day"]):
             raise ValueError("no such date or time")
+        if year and part["year"] == 0 and (not self.xsd11 or match["year"][0] == "-"):
+            raise ValueError("invalid zero year")
+        if part["month"] and part["day"]:
+            y = part["year"] if year else 2000
+            if part["day"] > monthrange(y, part["month"])[1]:
+                raise ValueError("day outside month")
+        if part["hour"] == 24 and (part["minute"] or part["second"]
+                                   or (part["fraction"] or "").strip("0")):
+            raise ValueError("invalid end of day")
         return part
 
     def put(self, out, value, tables, name):
@@ -298,6 +356,7 @@ class DateTime(Datatype):
             hours, minutes = divmod(abs(offset), 64)
             sign = "-" if offset < 0 else "+"
             text += f"{sign}{hours:02d}:{minutes:02d}" if offset else "Z"
+        self.parse(text)
         return text
 
 
@@ -372,6 +431,16 @@ _KINDS = {
 }
 
 
-def builtin(name):
+XSD11_EXTRA = ("dateTimeStamp", "yearMonthDuration", "dayTimeDuration",
+               "anyAtomicType", "error")
+_KINDS_11 = {
+    **_KINDS, "float": Float(True), "double": Float(True),
+    **{kind: DateTime(kind, True) for kind in (*DateTime.KINDS, "dateTimeStamp")},
+    **{kind: Duration(kind) for kind in ("duration", "yearMonthDuration", "dayTimeDuration")},
+    "error": EmptyType(), "anyAtomicType": EmptyType(),
+}
+
+
+def builtin(name, *, xsd11=False):
     """The datatype of an XML Schema built-in type; a string if no other."""
-    return _KINDS.get(name, STRING)
+    return (_KINDS_11 if xsd11 else _KINDS).get(name, STRING)
