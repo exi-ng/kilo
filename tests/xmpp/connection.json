@@ -1,0 +1,27 @@
+[
+  {
+    "sender": "client",
+    "xml": "<open xmlns=\"urn:ietf:params:xml:ns:xmpp-framing\" to=\"example.org\" version=\"1.0\" xml:lang=\"en\"/>",
+    "hex": "91124c08dd5c9b8e9a595d198e9c185c985b5cce9e1b5b0e9b9cce9e1b5c1c0b599c985b5a5b99c15bdc195b9206e8de1acaf0c2dae0d8ca5cdee4cf4843b32b939b4b7b7029897184a0081195bb00"
+  },
+  {
+    "sender": "server",
+    "xml": "<open xmlns=\"urn:ietf:params:xml:ns:xmpp-framing\" from=\"example.org\" id=\"s1\" version=\"1.0\"/>",
+    "hex": "91124f08dd5c9b8e9a595d198e9c185c985b5cce9e1b5b0e9b9cce9e1b5c1c0b599c985b5a5b99c15bdc195b920acce4deda1acaf0c2dae0d8ca5cdee4cf481b4b2023998c90876657273696f6e05312e30c"
+  },
+  {
+    "sender": "server",
+    "xml": "<stream:features xmlns:stream=\"http://etherx.jabber.org/streams\"><mechanisms xmlns=\"urn:ietf:params:xml:ns:xmpp-sasl\"><mechanism>PLAIN</mechanism></mechanisms></stream:features>",
+    "hex": "1269081a1d1d1c0e8bcbd95d1a195c9e0b9a985898995c8b9bdc99cbdcdd1c99585b5cc25999585d1d5c995ce040eae4dc74d2cae8cc74e0c2e4c2dae674f0dad874dce674f0dae0e05ae6c2e6d816dacac6d0c2dcd2e6dae750a6d656368616e69736dc1d413105253800"
+  },
+  {
+    "sender": "client",
+    "xml": "<close xmlns=\"urn:ietf:params:xml:ns:xmpp-framing\"/>",
+    "hex": "122b08dd5c9b8e9a595d198e9c185c985b5cce9e1b5b0e9b9cce9e1b5c1c0b599c985b5a5b99c198db1bdcd940"
+  },
+  {
+    "sender": "server",
+    "xml": "<close xmlns=\"urn:ietf:params:xml:ns:xmpp-framing\"/>",
+    "hex": "122b08dd5c9b8e9a595d198e9c185c985b5cce9e1b5b0e9b9cce9e1b5c1c0b599c985b5a5b99c198db1bdcd940"
+  }
+]

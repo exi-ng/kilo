@@ -4,7 +4,9 @@ An EXI 2 encoder and decoder in pure Python, for the exi-ng team to try ideas wi
 is an experiment, not a product: the format changes whenever we learn something, and
 speed is measured elsewhere.
 
-It is written for Python 3.11 or later, tested on 3.14, and needs nothing else.
+The codec needs only Python 3.11 or later and is tested on 3.14.
+The optional [XMPP connection client](XMPP.md) uses aiohttp to try the
+experimental binary WebSocket subprotocol `xmpp-exi2`.
 
 ```sh
 python3 -m kilo encode drawing.svg -o drawing.exi    # learns a grammar and sends it
