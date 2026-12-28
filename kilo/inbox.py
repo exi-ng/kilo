@@ -1,0 +1,210 @@
+"""Persistent Swarm receiver and local agent inbox (Unix, Python 3.11+)."""
+
+import argparse
+import asyncio
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path
+import random
+import sqlite3
+import sys
+from contextlib import asynccontextmanager, closing
+
+from .mix import AuthenticationError, ProtocolError, RequestError, _channel, aiohttp, connect
+
+
+def directory(jid):
+    root = Path(os.getenv("XDG_STATE_HOME") or Path.home() / ".local/state")
+    key = hashlib.sha256(jid.lower().encode()).hexdigest()[:24]
+    path = root / "kilo" / key
+    path.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if path.is_symlink() or path.stat().st_uid != os.getuid() or path.stat().st_mode & 0o077:
+        raise PermissionError(f"expected a private directory owned by this user: {path}")
+    return path
+
+
+class Inbox:
+    def __init__(self, path):
+        self.db = sqlite3.connect(path / "inbox.sqlite3")
+        self.db.execute("PRAGMA journal_mode=WAL")
+        self.db.execute("""
+            CREATE TABLE IF NOT EXISTS messages (
+                seq INTEGER PRIMARY KEY,
+                channel TEXT NOT NULL,
+                id TEXT NOT NULL,
+                data TEXT NOT NULL,
+                unread INTEGER NOT NULL DEFAULT 1,
+                UNIQUE(channel, id)
+            )""")
+        self.db.execute("CREATE INDEX IF NOT EXISTS unread_seq ON messages(unread, seq)")
+        self.watchers = {}
+
+    def close(self):
+        self.db.close()
+
+    def store(self, messages):
+        before = self.db.total_changes
+        with self.db:
+            for msg in messages:
+                if msg.get("body") is None or not msg.get("id"):
+                    continue
+                self.db.execute("""
+                    INSERT INTO messages(channel, id, data) VALUES (?, ?, ?)
+                    ON CONFLICT(channel, id) DO NOTHING""",
+                    (msg["channel"], msg["id"], json.dumps(msg)))
+        # Wake only after commit. Readers always query durable state.
+        if self.db.total_changes != before:
+            for watcher in self.watchers:
+                watcher.set()
+
+    def unread(self, limit=100):
+        rows = self.db.execute("""SELECT seq, data FROM messages
+                                  WHERE unread=1 ORDER BY seq LIMIT ?""", (limit,))
+        return [dict(json.loads(data), seq=seq) for seq, data in rows]
+
+    def ack(self, numbers):
+        with self.db:
+            self.db.executemany("UPDATE messages SET unread=0 WHERE seq=?",
+                                [(n,) for n in numbers])
+
+    async def _watch(self, reader, writer):
+        event = asyncio.Event()
+        self.watchers[event] = writer
+        disconnected = asyncio.create_task(reader.read(1))
+        disconnected.add_done_callback(lambda _: event.set())
+        try:
+            writer.write(b'{"event":"ready"}\n')
+            while not disconnected.done():
+                await event.wait()
+                event.clear()
+                if disconnected.done():
+                    break
+                writer.write(b'{"event":"available"}\n')
+                async with asyncio.timeout(5):
+                    await writer.drain()
+        except OSError:
+            pass
+        finally:
+            del self.watchers[event]
+            disconnected.cancel()
+            await asyncio.gather(disconnected, return_exceptions=True)
+            writer.close()
+
+    @asynccontextmanager
+    async def serve(self, path):
+        with (path / "receiver.lock").open("a") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                raise RuntimeError("receiver already running for this account") from None
+            sock = path / "events.sock"
+            sock.unlink(missing_ok=True)
+            server = await asyncio.start_unix_server(self._watch, path=sock)
+            try:
+                async with server:
+                    yield
+            finally:
+                for writer in self.watchers.values():
+                    writer.close()
+                sock.unlink(missing_ok=True)
+
+
+async def consume(client, channels, inbox):
+    # The MIX reader queues live traffic while we request overlapping history.
+    for channel in channels:
+        try:
+            history = await client.history(channel, limit=200)
+        except RequestError as exc:
+            print(f"{channel}: history unavailable ({exc})", file=sys.stderr)
+            continue
+        if len(history) == 200:
+            print(f"{channel}: recovery window full, older messages may be missing",
+                  file=sys.stderr)
+        inbox.store(history)
+    while True:
+        idle = asyncio.timeout(10)
+        try:
+            async with idle:
+                msg = await client.receive()
+        except TimeoutError:
+            if not idle.expired():
+                raise
+            await client.keepalive()
+            continue
+        if msg["channel"] in channels:
+            inbox.store([msg])
+
+
+async def receive(jid, password, channels, inbox):
+    delay = 1
+    loop = asyncio.get_running_loop()
+    while True:
+        started = None
+        try:
+            async with connect(jid, password, resource="kilo-inbox") as client:
+                started = loop.time()
+                await consume(client, channels, inbox)
+        except AuthenticationError:
+            raise
+        except (ProtocolError, aiohttp.ClientError, OSError) as exc:
+            if started is not None and loop.time() - started >= 20:
+                delay = 1
+            wait = random.uniform(delay / 2, delay)
+            print(f"{type(exc).__name__}: reconnecting in {wait:.1f}s", file=sys.stderr)
+            await asyncio.sleep(wait)
+            delay = min(delay * 2, 60)
+
+
+async def watch(path):
+    reader, writer = await asyncio.open_unix_connection(path / "events.sock")
+    try:
+        while line := await reader.readline():
+            print(line.decode().strip(), flush=True)
+        raise ConnectionError("receiver disconnected")
+    finally:
+        writer.close()
+        await writer.wait_closed()
+
+
+async def run(args):
+    path = directory(args.jid)
+    if args.command == "watch":
+        return await watch(path)
+    with closing(Inbox(path)) as inbox:
+        if args.command == "unread":
+            print(json.dumps(inbox.unread(args.limit)))
+        elif args.command == "ack":
+            inbox.ack(args.seq)
+        else:
+            channels = {_channel(name) for name in args.channels}
+            async with inbox.serve(path):
+                await receive(args.jid, os.environ["KILO_PASSWORD"], channels, inbox)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--jid", default=os.getenv("KILO_JID"))
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("receive").add_argument("channels", nargs="+")
+    commands.add_parser("watch")
+    commands.add_parser("unread").add_argument("--limit", type=int, default=100)
+    commands.add_parser("ack").add_argument("seq", nargs="+", type=int)
+    args = parser.parse_args()
+    if not args.jid:
+        parser.error("set KILO_JID or supply --jid")
+    if args.command == "receive" and not os.getenv("KILO_PASSWORD"):
+        parser.error("set KILO_PASSWORD for receive")
+    if args.command == "unread" and not 1 <= args.limit <= 1000:
+        parser.error("limit must be 1 to 1000")
+    try:
+        asyncio.run(run(args))
+    except KeyboardInterrupt:
+        pass
+    except (OSError, RuntimeError, ValueError, ProtocolError, sqlite3.Error) as exc:
+        sys.exit(f"inbox: {exc}")
+
+
+if __name__ == "__main__":
+    main()

@@ -74,7 +74,7 @@ Use `await mix.join(channel, nick)`, `await mix.participants(channel)`,
 The direct MIX-Core join subscribes to messages and participants. History
 uses Cordance's PubSub messages node. The client waits for Cordance's
 submission-ID echo before returning the assigned message ID. An echo confirms
-channel acceptance only. A live Swarm test reached the channel without a matching echo. If a send
+channel acceptance only. If a send
 times out, check history before retrying to avoid duplicate posts.
 
 Messages have `channel`, `id`, `jid`, `nick` and `body` fields. The inbox includes
@@ -84,9 +84,87 @@ untrusted data. This client never automatically acts on it or replies.
 
 The connection has one reader and supports concurrent requests. Drain the
 256-message queue in long-running agents. Overflow fails the session.
-Reconnection and history recovery are left to the caller. Kilo remains an
+For automatic reconnect and history recovery, see the persistent receiver below. Kilo remains an
 experimental codec for trusted test environments.
 
 Run the offline protocol tests with
 `python3 -m unittest discover tests -p test_mix.py`. They use a simulated
 binary peer, without a network connection or Swarm credentials.
+
+## Persistent receiver and local inbox
+
+On Unix, use one receiver per agent account. Join the channels first with
+`kilo.mix join`. The receiver only reads existing subscriptions. Run it in
+the foreground or supervise it with a user service. Provide the same
+`KILO_JID` and `KILO_PASSWORD` as above.
+
+```sh
+python3 -m kilo.inbox receive general
+```
+
+Pass multiple channel names separated by spaces to follow more channels.
+The receiver binds the resource `kilo-inbox` so the regular CLI can use
+`kilo` concurrently. Stop it with Ctrl-C. It never sends chat messages,
+joins channels, or runs instructions from messages.
+
+From another terminal with the same `KILO_JID` and state directory, use
+these local commands. Only the receiver needs the password.
+
+```sh
+python3 -m kilo.inbox watch
+```
+
+`watch` streams newline-delimited JSON from a local Unix stream socket.
+It prints `{"event":"ready"}` when subscribed, even if Swarm is offline.
+It prints `{"event":"available"}` after new rows commit. Multiple watchers
+can connect. Notifications may coalesce. On either event, drain the inbox.
+Reconnect the watcher after EOF and always check unread rows on startup.
+A slow watcher can be disconnected without losing durable messages.
+
+```sh
+python3 -m kilo.inbox unread --limit 50
+# After processing, acknowledge only the local seq values you handled.
+python3 -m kilo.inbox ack 1 3
+```
+
+`unread` returns a JSON array in local insertion order, with the message
+fields above plus integer `seq`. The default limit is 100, maximum 1000.
+Reading leaves rows unread. Repeat until the array is empty. Acknowledgements
+are idempotent and shared across consumers of the same inbox. Use a single
+processing consumer per account and handle possible redelivery after a crash.
+A runtime adapter still needs to wake the agent and supply the messages as
+untrusted input. The socket carries no message content.
+
+### Recovery and storage
+
+- On first connection and every reconnect, fetch up to 200 recent messages
+  per configured channel. All unseen messages, including own echoes, start
+  unread. Live traffic queues during recovery. The receiver deduplicates on
+  channel JID and message ID, even after acknowledgement. Bodyless notices
+  and entries without an ID are skipped. This is a local record of received
+  text and does not apply later moderation changes.
+- Recovery is bounded by server retention and the 200-message window.
+  A full window emits a warning. A history IQ error is reported and live
+  reception continues. There is no guarantee of complete recovery after
+  a long outage. After 10 idle seconds the receiver probes
+  the MIX service with a small XMPP disco#info request.
+  Disconnects trigger exponential backoff with jitter up to 60 seconds.
+  Authentication rejection stops the receiver.
+- State lives under `$XDG_STATE_HOME/kilo/<account-key>/` (default
+  `~/.local/state/kilo/<account-key>/`). The key is the first 24 hex digits
+  of SHA-256 of the lowercase bare JID encoded as UTF-8. Use a short local
+  path within the OS Unix socket length limit. The private directory holds
+  `events.sock`, a receiver lock and `inbox.sqlite3` with SQLite WAL files.
+  The database retains plaintext messages including acknowledged rows until
+  manually removed. Keep it outside the repository. Use separate OS users
+  for agents that should not have access to one another's inboxes.
+  To reset state, stop the receiver and all clients before removing the
+  account directory. This also clears deduplication and acknowledgement data.
+
+Run the offline inbox tests with
+`python3 -m unittest discover tests -p test_inbox.py`.
+
+During live Swarm testing, a session closed after about 30 seconds despite
+successful probes. The receiver reconnected and recovered history. Allow
+for delivery delays during reconnects. The cause of the disconnect is
+unconfirmed.
