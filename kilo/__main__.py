@@ -5,8 +5,7 @@ import sys
 from dataclasses import asdict
 from xml.parsers.expat import ExpatError
 
-from . import codec, exig, stream
-from .bits import BitWriter
+from . import StreamReader, exig, stream
 from .learn import learn, uses_xsi
 from .options import Options, Unsupported
 from .xmltext import read_xml, write_xml
@@ -31,13 +30,13 @@ def main():
     p.add_argument("--untyped", action="store_true",
                    help="learn a grammar with strings only")
     p.add_argument("--no-schema", action="store_true",
-                   help="send an empty grammar, and learn as EXI 1 does")
+                   help="use schema-less grammar 0")
     p.add_argument("--loose", action="store_true",
                    help="not strict: take what the grammar does not have")
     for name in ("comments", "pis", "prefixes"):
         p.add_argument(f"--{name}", action="store_true",
                        help=f"keep {name}; not strict")
-    command("decode", "EXI 2, or bit-packed EXI 1, to XML")
+    command("decode", "EXI 2 documents or EXI 1 to XML")
     command("grammar", "the grammar in an EXI 2 or .exig file, as XML")
     command("info", "what an EXI 2 file is made of")
     args = parser.parse_args()
@@ -64,21 +63,21 @@ def write(path, data):
             file.write(data)
 
 
-def given(path):
+def given(path, *, inline=False):
     """The grammars in a file, whichever form it has."""
     octets = read(path)
     if octets.lstrip()[:1] == b"<":
         return exig.grammars(read_xml(octets, trim=True))
-    return stream.read_exig(octets)
+    return octets if inline else stream.read_exig(octets)
 
 
 def encode(args, octets):
     events = read_xml(octets, trim=args.trim, comments=args.comments,
                       pis=args.pis)
     if args.grammar:
-        grammars = given(args.grammar)
+        grammars = given(args.grammar, inline=True)
     elif args.no_schema:
-        grammars = exig.shipped("empty")
+        grammars = None
     else:
         grammars = learn(events, typed=not args.untyped)
     loose = (args.loose or args.no_schema or args.comments or args.pis
@@ -89,37 +88,47 @@ def encode(args, octets):
         prefixes=args.prefixes))
 
 
+def items(octets):
+    reader = StreamReader()
+    docs = reader.feed(octets)
+    reader.finish()
+    return reader, docs
+
+
 def decode(args, octets):
+    if stream.get_header(octets)[0] == 2:
+        _, docs = items(octets)
+        return "".join(write_xml(doc.events) for doc in docs)
     grammars = given(args.grammar) if args.grammar else None
     return write_xml(stream.decode(octets, grammars))
 
 
 def grammar(args, octets):
     if stream.get_header(octets)[0] == 1:
-        grammars = stream.read_exig(octets)
-    else:
-        grammars = stream.open_stream(octets).grammars
-    return write_xml(grammars.document)
+        return write_xml(stream.read_exig(octets).document)
+    reader, _ = items(octets)
+    return "".join(write_xml(g.document) for g in reader.grammars[1:] if g)
+
+
+def describe(options):
+    return " ".join(f"{name}={value}" for name, value in asdict(options).items()
+                    if value is not None and value is not False) or "default"
 
 
 def info(args, octets):
-    opened = stream.open_stream(octets)
     version, options, _ = stream.get_header(octets)
-    chosen = [f"{name}={value}"
-              for name, value in asdict(options or Options()).items()
-              if value not in (None, False)]
-    lines = [f"version    {version}",
-             f"options    {' '.join(chosen) or 'default'}"]
-    if version == 2:
-        start = opened.inp.position // 8
-        out = BitWriter()
-        codec.encode_body(out, opened.grammars.document,
-                          exig.shipped("exig-2", xsd11=opened.options.xsd11),
-                          Options(strict=True))
-        out.align()
-        lines += [f"header     {start - len(out.octets)} octets",
-                  f"grammar    {len(out.octets)} octets",
-                  f"document   {len(octets) - start} octets"]
+    lines = [f"version    {version}"]
+    if version == 1:
+        lines.append(f"options    {describe(options or Options())}")
+    else:
+        reader, docs = items(octets)
+        lines += ["header     1 octet",
+                  f"grammars   {len(reader.grammars) - 1} ({reader.grammar_octets} octets)",
+                  f"remaining  {len(octets) - 1 - reader.grammar_octets} octets"]
+        for i, doc in enumerate(docs, 1):
+            flags = describe(doc.options)
+            lines.append(f"document {i} grammar={doc.grammar} {flags}"
+                         + (" embed=True" if doc.embed else ""))
     return "\n".join(lines) + "\n"
 
 

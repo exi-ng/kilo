@@ -47,18 +47,16 @@ namespace declarations. XML 1.1 DTDs are unsupported.
 
 XSD 1.1 changes the handling of year zero, signed floating-point zero and
 `+INF`. The built-in types available through `xsi:type` include
-`dateTimeStamp`, `yearMonthDuration` and `dayTimeDuration`. A single-document
-EXIG 2 grammar can declare these directly in `simpleTypes`. The timestamp
+`dateTimeStamp`, `yearMonthDuration` and `dayTimeDuration`. An EXIG 2 grammar can declare these directly in `simpleTypes`. The timestamp
 requires a timezone and durations use the EXI string representation.
 Use strict schema-informed encoding to reject values outside the declared
 datatype. Loose encoding can fall back to strings. Schema-less grammar 0 in
 the connection preview has no XSD type declarations.
 
-These are experimental Kilo wire choices. The preview uses its `preserve/xml11`
-option. Other version flags use the options metadata wildcard with namespace
-`urn:exi-ng:kilo:versions`. The XSD 1.1 flag selects the extended EXIG 2
-grammar and reserves mantissa 0 with exponent -1 for negative zero.
-Existing EXI 1 files and the default EXI 2 event codes are unchanged.
+The XML 1.1 flag uses the document's `preserve/xml11` option. The experimental
+XSD 1.1 flag uses the options metadata wildcard with namespace
+`urn:exi-ng:kilo:versions`. It enables the additional datatypes and reserves
+mantissa 0 with exponent -1 for negative zero.
 
 ## Header and item bits
 
@@ -73,19 +71,20 @@ bit    7  6  5  4  3  2  1  0              7  6  5  4  3  2  1  0
      +--+--+--+--+-----------+           +--+--+--+--+--+--+--+--+
 ```
 
-The first two bits mark EXI. Header O announces stream options and P marks
-a preview. The low four bits suffice for versions 1 and 2. In EXI 1 a field
+The first two bits mark EXI. Header O announces EXI 1 options and P marks
+a preview. EXI 2 requires O to be zero and forbids the `$EXI` cookie.
+EXI 1 readers still accept the cookie. The low four bits suffice for versions 1 and 2. In EXI 1 a field
 of four ones signals a continuation. Kilo rejects unsupported versions.
 
 | Header | Fields | What follows in Kilo today |
 |---|---|---|
 | `80` | `EXI` | EXI 1 body |
 | `A0` | `EXI \| OPTIONS` | Options, EXI 1 body |
-| `81` | `EXI \| VERSION_2` | Grammar, one document |
-| `A1` | `EXI \| OPTIONS \| VERSION_2` | Options, grammar, one document |
-| `91` | `EXI \| PREVIEW \| VERSION_2` | Zero or more preview items |
+| `81` | `EXI \| VERSION_2` | Zero or more items (final header, read only) |
+| `A1` | `EXI \| OPTIONS \| VERSION_2` | Rejected |
+| `91` | `EXI \| PREVIEW \| VERSION_2` | Zero or more items (preview, written today) |
 
-In a preview document item, L announces a length and O announces options
+In a document item, L announces a length and O announces options
 for this document alone. The length counts all following octets of the
 item, including any options and padding.
 
@@ -96,11 +95,16 @@ item, including any options and padding.
 | `12` | `DOCUMENT \| LENGTH` | Length, body |
 | `13` | `DOCUMENT \| LENGTH \| ITEM_OPTIONS` | Length, options, body |
 
-Other preview items are padding (`00`), grammar by digest (`01`), inline
+Other items are padding (`00`), grammar by digest (`01`), inline
 grammar (`02`) and skippable items with a length (`80`–`FF`). Readers
 reject all remaining item tags.
 
-## EXI 2 connection preview (91)
+## EXI 2 streams
+
+Files and connections use the same sequence of items. Writers emit `91` while
+the format is experimental. Readers also accept `81` with identical item framing.
+The stream ends at an item boundary. Every document carries its own options,
+with defaults if absent. A grammar must be declared before its first use.
 
 Use one writer and one reader per direction. Each grammar takes the next number
 starting at 1. Number 0 means schema-less. A document can switch grammars at an
@@ -144,21 +148,26 @@ digests to EXIG file bytes. A missing grammar raises `Unsupported` on use. With
 `StreamReader(cache, skip_missing=True)` a length-delimited document using a
 missing grammar is skipped. No grammars are fetched over the network.
 
-The preview uses EXI 1 .exig files and supports bit-packed and byte-aligned bodies.
-It doesn't negotiate a WebSocket subprotocol. The CLI and the original single-document
-API still use the format below.
+### Files and grammar items
 
-## Single-document EXI 2 (81 or A1)
+`encode(events)` writes a schema-less document. `encode(events, grammar, options)`
+declares grammar 1 inline and writes one document using it. Both use
+`StreamWriter`. The `decode` and `open_stream` helpers require exactly one
+document. Use `StreamReader` to keep document boundaries in a sequence.
 
-| Part | What it is |
-|---|---|
-| Header | As in EXI 1.0, with version 2: `81`, or `A1` and the options document |
-| Grammar | An EXIG document, strict, in grammar 0 |
-| Document | As in EXI 1.0, schema-informed, with that grammar |
+The CLI learns a grammar by default. Use `--no-schema` for grammar 0.
+`decode` writes each document as XML in order, `grammar` prints declared
+grammars and `info` reports grammar sizes and per-document options.
 
-Everything is bit-packed. Grammar 0 is the grammar of EXIG documents, and every reader has
-it: [exig-2.xml](kilo/grammars/exig-2.xml), from [exig-2.xsd](schemas/exig-2.xsd).
-A document without a grammar of its own sends an empty one, which takes 3 octets.
+`StreamWriter.grammar` accepts either .exig bytes or a grammar object such as
+the result of `learn(events)`. For objects, `encode_exig(grammar)` produces
+the exact file bytes used inline or hashed for a digest. Kilo writes EXIG 2
+as a strict bit-packed EXI 1 document with `schemaId` equal to
+`urn:exig:draft-2`. This experimental convention selects the built-in
+[EXIG 2 grammar](kilo/grammars/exig-2.xml) independently of application
+document options. The bootstrap grammar takes no stream number. Existing
+EXIG 1 files remain usable. The EXI 1 header inside a grammar file belongs
+to that file alone.
 
 ## Typed text
 
@@ -192,6 +201,8 @@ so an id such as `p007` is safe.
 
 ### Sizes
 
+These historical measurements predate item framing and the EXIG 2 file header.
+
 180 SVG files from the icons and drawings of one desktop, picked at random within each
 size, none over 250 KB, 2.8 MB in all. Each has its own learned grammar in it, and no compression.
 Indentation is left out of the EXI files and counted in the text. All figures are shares
@@ -204,21 +215,12 @@ of the text.
 | Over 40 KB (20) | 56% | 37% | 2% | 23% |
 | All | 58% | 39% | 4% | 25% |
 
-## Single-document format decisions
+## Migration from the old single-document experiment
 
-Settled: EXI 2 readers read EXI 1; the grammar comes first in the stream; grammar 0 is
-built in; `schemaId` becomes `grammarId`; no `$EXI` cookie; text may be typed.
-
-Kilo had to choose something for these, and each is open:
-
-- The grammar and the document each start at an octet, at a cost of up to 7 bits each.
-  The grammar can then be hashed, kept or cut out without decoding it.
-- Typed text is one value with states of its own, not several CH events. The same type
-  then does for text and for attributes.
-- A number is a sign, places and an Unsigned Integer: 16 to 25 bits for the numbers in
-  these paths. A length and just the digits' bits took about 5% less.
-- A stream with a `grammarId` is refused, as whether a file may name a grammar in place
-  of carrying it is not decided.
+The old `81` and `A1` grammar-then-body layout is retired. Re-encode from
+source XML or use Kilo at `6860225` to recover XML first. There is no
+autodetection because the old `81` header overlaps the item format.
+`tests/exi2/legacy` preserves the old vectors for comparison.
 
 ## What it leaves out
 
@@ -241,10 +243,10 @@ and [tools/grammars.sh](tools/grammars.sh) uses it for Kilo's own grammars.
 | `pieces.py` | Typed text |
 | `grammar.py` | Grammars and event codes |
 | `exig.py` | EXIG documents to grammars |
-| `options.py` | The options of a stream |
+| `options.py` | Document options |
 | `codec.py` | Events to EXI bodies and back |
-| `stream.py` | Single-document streams |
-| `preview.py` | Connection streams and numbered grammars |
+| `stream.py` | Headers, grammar files and single-document helpers |
+| `preview.py` | EXI 2 items and numbered grammars |
 | `xmltext.py` | XML text to events and back |
 | `learn.py` | A grammar from one document |
 

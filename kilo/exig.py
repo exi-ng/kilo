@@ -5,7 +5,7 @@ Kilo adds draft 2, whose schema is schemas/exig-2.xsd.
 
 Every grammar Kilo has starts here, its own ones too: grammars/*.xml are
 EXIG documents. grammars/exig-2.xml describes EXIG documents themselves.
-It is grammar 0, which every EXI 2 reader has.
+This bootstrap grammar takes no stream number.
 """
 
 from dataclasses import dataclass, field
@@ -99,21 +99,10 @@ def grammars(events):
 
 
 @cache
-def shipped(name, *, xsd11=False):
-    """One of the grammars Kilo comes with: exig-1, exig-2 or options."""
+def shipped(name):
+    """A built-in bootstrap grammar."""
     file = resources.files(__package__) / "grammars" / f"{name}.xml"
-    events = read_xml(file.read_bytes(), trim=True)
-    if name == "exig-2" and not xsd11:
-        # Keep EE in its original position for the 1.0 simpleTypes grammar.
-        root = tree(events)
-        schema = _Builder(root)
-        declarations = schema.part["elements"].children
-        for group in schema.part["elementSets"]:
-            group.text = " ".join(str(i) for i in group.numbers()
-                                  if schema.name(declarations[i]).local
-                                  not in dt.XSD11_EXTRA)
-        events = tree_events(root, DRAFT_2)
-    return grammars(events)
+    return grammars(read_xml(file.read_bytes(), trim=True))
 
 
 def for_xsd11(grammar):
@@ -191,7 +180,8 @@ class _Builder:
             globals=top,
             attributes={self.name(n): self.simple[n.number("type")]
                         for n in attributes},
-            document=events, elements=self.elements)
+            document=events, elements=self.elements,
+            requires_xsd11=any(n.tag in dt.XSD11_EXTRA for n in nodes))
 
     def builtin_types(self):
         for t, name, simple in zip(self.types, XSD_TYPES, self.simple):

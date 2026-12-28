@@ -52,6 +52,8 @@ class State:
             raise Unsupported("self-contained elements")
         self.registry = None
         self.options = options
+        if grammars and grammars.requires_xsd11 and not options.xsd11:
+            raise EncodeError("grammar requires XSD 1.1")
         if options.xsd11 and grammars:
             grammars = for_xsd11(grammars)
         self.grammars = grammars

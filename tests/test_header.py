@@ -14,10 +14,10 @@ class Headers(unittest.TestCase):
         for octet in range(256):
             with self.subTest(octet=hex(octet)):
                 data = bytes([octet])
-                if octet in (0x80, 0x81, 0xa0, 0xa1):
-                    version = 1 if octet in (0x80, 0xa0) else 2
+                if octet in (0x80, 0xa0):
+                    version = 1
                     options = None
-                    if octet in (0xa0, 0xa1):
+                    if octet == 0xa0:
                         data += b"\x60"  # empty options document, padded
                         options = Options()
                     out = BitWriter()
@@ -25,6 +25,8 @@ class Headers(unittest.TestCase):
                     out.align()
                     self.assertEqual(out.octets, data)
                     self.assertEqual(get_header(data)[:2], (version, options))
+                elif octet in (0x81, 0x91):
+                    self.assertEqual(get_header(data)[:2], (2, None))
                 elif 0x80 <= octet <= 0xbf:
                     with self.assertRaises(Unsupported):
                         get_header(data)
@@ -36,18 +38,26 @@ class Headers(unittest.TestCase):
         for octet in range(256):
             with self.subTest(octet=hex(octet)):
                 reader = StreamReader()
-                if octet == 0x91:
+                if octet in (0x81, 0x91):
                     reader.feed(bytes([octet]))
-                    reader.finish()
-                elif octet == 0x24:
-                    reader.feed(b"$")
-                    with self.assertRaises(EOFError):
-                        reader.finish()
-                    reader.feed(b"EXI\x91")
                     reader.finish()
                 else:
                     with self.assertRaises(ValueError):
                         reader.feed(bytes([octet]))
+
+    def test_cookie_and_options(self):
+        out = BitWriter()
+        put_header(out, 2)
+        self.assertEqual(out.octets, b"\x91")
+        with self.assertRaises(ValueError):
+            put_header(BitWriter(), 2, Options())
+        for tag in (0x81, 0x91, 0xa1, 0xb1):
+            data = b"$EXI" + bytes([tag])
+            with self.assertRaises(ValueError):
+                get_header(data)
+            with self.assertRaises(ValueError):
+                StreamReader().feed(data)
+        self.assertEqual(get_header(b"$EXI\x80")[:2], (1, None))
 
     def test_items(self):
         grammar = (Path(__file__).parent / "preview/states.exig").read_bytes()

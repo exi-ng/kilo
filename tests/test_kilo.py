@@ -120,7 +120,7 @@ class Exi2(unittest.TestCase):
                                     Options(strict=not uses_xsi(events)))
                     self.assertEqual(content(decode(octets)), content(events))
 
-    def test_grammar_0_describes_itself(self):
+    def test_exig_bootstrap_describes_itself(self):
         zero = exig.shipped("exig-2")
         octets = encode(zero.document, zero, Options(strict=True))
         self.assertEqual(list(decode(octets)), [

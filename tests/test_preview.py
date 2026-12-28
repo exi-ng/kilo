@@ -4,7 +4,8 @@ import unittest
 from hashlib import sha256
 from pathlib import Path
 
-from kilo import Options, Unsupported, decode, encode_1, exig, read_xml, write_xml
+from kilo import (Options, Unsupported, decode, encode, encode_1, encode_exig,
+                  exig, read_exig, read_xml, write_xml)
 from kilo.names import QName
 from kilo.preview import StreamReader, StreamWriter
 
@@ -121,6 +122,49 @@ class Preview(unittest.TestCase):
         with self.assertRaises(Unsupported):
             StreamReader().feed(b"".join(self.chunks))
 
+    def test_typed_grammar_items(self):
+        directory = HERE.parent / "exi2"
+        grammar = exig.grammars(read_xml((directory / "path.grammar.xml").read_bytes(),
+                                        trim=True))
+        data = encode_exig(grammar)
+        self.assertEqual(encode_exig(read_exig(data)), data)
+        events = read_xml((directory / "path.xml").read_bytes())
+        for digest in (False, True):
+            wire = bytearray()
+            writer = StreamWriter(wire.extend)
+            number = writer.grammar(grammar, by_digest=digest)
+            writer.document(events, number, STRICT)
+            if not digest:
+                self.assertEqual(wire, encode(events, grammar, STRICT))
+            writer.document(read_xml("<a/>"))
+            writer.document(events, number, Options(strict=True, byte_aligned=True))
+            for header in (0x91, 0x81):
+                wire[0] = header
+                reader = StreamReader({sha256(data).digest(): data})
+                docs = []
+                for pos in range(0, len(wire), 7):
+                    docs.extend(reader.feed(wire[pos:pos + 7]))
+                reader.finish()
+                self.assertEqual([d.grammar for d in docs], [1, 0, 1])
+                self.assertEqual(docs[1].options, Options())
+                self.assertEqual(docs[0].events, docs[2].events)
+                self.assertIn("2105.42 -0.5", write_xml(docs[0].events))
+                kinds = {e.name.local for e in reader.grammars[1].document
+                         if e.kind == "SE"}
+                self.assertTrue({"pieces", "number"} <= kinds)
+
+    def test_single_document_api(self):
+        data = encode(read_xml("<a/>"))
+        self.assertEqual(data, bytes.fromhex("91 12 03 40 98 40"))
+        self.assertEqual(write_xml(decode(b"\x81" + data[1:])).strip(), "<a/>")
+        with self.assertRaisesRegex(ValueError, "multiple documents"):
+            decode(data + data[1:])
+        with self.assertRaises(ValueError):
+            decode(data, options=STRICT)
+        for old in (HERE.parent / "exi2/legacy").glob("*.exi"):
+            with self.subTest(old.name), self.assertRaises((ValueError, Unsupported)):
+                decode(old.read_bytes())
+
     def test_framing(self):
         self.writer.document(read_xml(b"<a/>"))
         item = self.chunks[-1]
@@ -129,7 +173,7 @@ class Preview(unittest.TestCase):
             self.assertEqual(reader.feed(b"\x91" + item[:i]), [])
             with self.assertRaises(EOFError):
                 reader.finish()
-        doc, = StreamReader().feed(b"$EXI\x91\x00\x80\x02ab" + item)
+        doc, = StreamReader().feed(b"\x91\x00\x80\x02ab" + item)
         self.assertEqual(write_xml(doc.events).strip(), "<a/>")
         for delta in (-1, 1):
             malformed = bytes([item[0], item[1] + delta]) + item[2:] + b"\x00"

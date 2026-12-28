@@ -1,4 +1,4 @@
-"""Whole EXI streams: the header (EXI 1.0 §5), a grammar and a document."""
+"""EXI headers, options, grammar files and single-document convenience API."""
 
 from dataclasses import replace
 
@@ -6,31 +6,22 @@ from . import exig
 from .names import QName
 from .bits import BitReader, BitWriter, ByteReader, ByteWriter
 from .codec import Decoder, decode_body, encode_body
-from .header import COOKIE, EXI, EXI_MASK, OPTIONS, PREVIEW, VERSION_MASK
+from .header import COOKIE, EXI, EXI_MASK, FINAL, OPTIONS, PREVIEW, STREAM, VERSION_MASK
 from .options import Options, Unsupported
 
 STRICT = Options(strict=True)
 OPTIONS_URI = "http://www.w3.org/2009/exi"
 
 
-def encode(events, grammars, options=Options()):
-    """An EXI 2 stream: a header, the grammar, and the document.
+def encode(events, grammars=None, options=Options()):
+    """One document in an EXI 2 item stream. Grammar 0 is schema-less."""
+    from .preview import StreamWriter
 
-    The grammar is an EXIG document, strict, in grammar 0. It starts and
-    ends at an octet, so that it can be hashed, cut out or kept.
-    """
-    options = document_options(events, options)
-    if options.grammar_id is not None or options.byte_aligned:
-        raise Unsupported("named grammar or byte alignment in single-document EXI 2")
-    out = BitWriter()
-    put_header(out, 2, None if options == Options() else options)
-    out.align()
-    zero = exig.shipped("exig-2", xsd11=options.xsd11)
-    encode_body(out, grammars.document, zero, STRICT)
-    out.align()
-    encode_body(out, events, grammars, options)
-    out.align()
-    return bytes(out.octets)
+    data = bytearray()
+    writer = StreamWriter(data.extend)
+    number = writer.grammar(grammars) if grammars is not None else 0
+    writer.document(events, number, options)
+    return bytes(data)
 
 
 def encode_1(events, grammars=None, options=Options(), *, bare=False):
@@ -58,40 +49,77 @@ def decode(octets, grammars=None, options=None):
     return open_stream(octets, grammars, options)
 
 
+class _SingleDocument:
+    """Expose the single-document iterator after checking the entire stream."""
+
+    def __init__(self, doc, grammars):
+        self.grammars = grammars
+        self.options = doc.options
+        self.xml11 = doc.options.xml11
+        self._events = iter(doc.events)
+
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        return next(self._events)
+
+    def events(self):
+        return self
+
+
 def open_stream(octets, grammars=None, options=None):
-    """The `Decoder` of a stream, at the start of its document."""
+    """Read exactly one document. Use StreamReader for a sequence."""
     version, sent, inp = get_header(octets)
-    options = sent or options or Options()
-    if version == 1 and (options.xml11 or options.xsd11):
-        raise Unsupported("version options require EXI 2")
     if version == 2:
-        if options.grammar_id is not None:
-            raise Unsupported("an EXI 2 stream that names its grammar")
-        inp.align()
-        zero = exig.shipped("exig-2", xsd11=options.xsd11)
-        grammars = exig.grammars(decode_body(inp, zero, STRICT))
-        inp.align()
-    elif options.grammar_id == "" and grammars is None:
+        from .preview import StreamReader
+
+        if grammars is not None or options is not None:
+            raise ValueError("EXI 2 takes grammars and options from its items")
+        reader = StreamReader()
+        docs = reader.feed(octets)
+        reader.finish()
+        if not docs:
+            raise EOFError("expected one document")
+        if len(docs) != 1:
+            raise ValueError("multiple documents, use StreamReader")
+        doc = docs[0]
+        return _SingleDocument(doc, reader.grammars[doc.grammar])
+    options = sent or options or Options()
+    if options.xml11 or options.xsd11:
+        raise Unsupported("version options require EXI 2")
+    if options.grammar_id == "" and grammars is None:
         grammars = exig.shipped("empty")
     if options.byte_aligned:
-        if version == 2:
-            raise Unsupported("byte-aligned EXI 2")
         inp.align()
         inp = ByteReader(octets, inp.position)
     return Decoder(inp, grammars, options)
 
 
+def encode_exig(grammars):
+    """A self-identifying EXIG 2 file, independent of document options."""
+    return encode_1(grammars.document, exig.shipped("exig-2"),
+                    Options(strict=True, grammar_id=exig.DRAFT_2))
+
+
 def read_exig(octets):
-    """The grammars of an `.exig` file."""
-    return exig.grammars(decode(octets, exig.shipped("exig-1")))
+    """An EXI 1 envelope carrying either EXIG 1 or EXIG 2."""
+    version, options, _ = get_header(octets)
+    if version != 1:
+        raise ValueError("expected an EXI 1 grammar file")
+    name = "exig-2" if options and options.grammar_id == exig.DRAFT_2 else "exig-1"
+    decoder = open_stream(octets, exig.shipped(name))
+    grammar = exig.grammars(decoder)
+    inp = decoder.inp
+    if inp.bits(-inp.position & 7) or inp.position != len(octets) * 8:
+        raise ValueError("trailing data in grammar file")
+    return grammar
 
 
 # The header
 
 # Where each option is in the options document, in document order.
 _PLACES = {
-    "xml11": ("lesscommon", "uncommon", "xml11"),
-    "xsd11": ("lesscommon", "uncommon", "xsd11"),
     "byte_aligned": ("lesscommon", "uncommon", "alignment", "byte"),
     "self_contained": ("lesscommon", "uncommon", "selfContained"),
     "value_max_length": ("lesscommon", "uncommon", "valueMaxLength"),
@@ -115,18 +143,24 @@ _UNSUPPORTED = [
 
 def put_header(out, version, options=None):
     """The header, with an options document when `options` is given."""
-    if not 0 <= version - 1 <= VERSION_MASK:
-        raise ValueError("version does not fit the header")
+    if version == 2:
+        if options is not None:
+            raise ValueError("EXI 2 options belong to document items")
+        out.bits(STREAM, 8)
+        return
+    if version != 1:
+        raise Unsupported(f"EXI version {version}")
     out.bits(EXI | (OPTIONS if options is not None else 0) | (version - 1), 8)
     if options is not None:
-        encode_body(out, option_events(_document(options)),
+        encode_body(out, exig.tree_events(_document(options), OPTIONS_URI),
                     exig.shipped("options"), STRICT)
 
 
 def get_header(octets):
     """The version, the options or None, and where the body starts."""
     inp = BitReader(octets)
-    if octets[:len(COOKIE)] == COOKIE:
+    cookie = octets[:len(COOKIE)] == COOKIE
+    if cookie:
         inp.position = 8 * len(COOKIE)
     octet = inp.bits(8)
     if octet & EXI_MASK != EXI:
@@ -134,6 +168,12 @@ def get_header(octets):
     has_options = octet & OPTIONS
     preview = bool(octet & PREVIEW)
     version = (octet & VERSION_MASK) + 1
+    if version == 2:
+        if cookie:
+            raise ValueError("EXI 2 forbids the $EXI cookie")
+        if octet not in (STREAM, FINAL):
+            raise Unsupported("EXI 2 options belong to document items")
+        return 2, None, inp
     if preview or version > 2:
         raise Unsupported(f"EXI version {version}, preview {int(preview)}")
     if not has_options:
@@ -146,15 +186,13 @@ def document_options(events, options):
     return replace(options, xml11=True) if getattr(events, "xml11", False) else options
 
 
-# Private options use the EXI metadata wildcard. Preview XML 1.1 has its
-# own production under preserve instead.
+# XSD 1.1 uses the metadata wildcard. XML 1.1 has a preserve option.
 _VERSION_URI = "urn:exi-ng:kilo:versions"
 
 
-def option_events(header, *, preview=False):
+def option_events(header):
     for e in exig.tree_events(header, OPTIONS_URI):
-        if e.kind == "SE" and (e.name.local == "xsd11" or
-                               e.name.local == "xml11" and not preview):
+        if e.kind == "SE" and e.name.local == "xsd11":
             e = e._replace(name=QName(_VERSION_URI, e.name.local))
         yield e
 

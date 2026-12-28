@@ -7,18 +7,18 @@ from typing import NamedTuple
 from . import exig
 from .bits import BitReader, BitWriter, ByteReader, ByteWriter
 from .codec import Decoder, Encoder, MissingGrammar, decode_body, encode_body
-from .header import (COOKIE, DOCUMENT, DOCUMENT_MASK, GRAMMAR_DIGEST,
+from .grammar import Grammars
+from .header import (DOCUMENT, DOCUMENT_MASK, FINAL, GRAMMAR_DIGEST,
                      GRAMMAR_INLINE, ITEM_OPTIONS, LENGTH, PADDING, SKIPPABLE,
                      STREAM)
 from .options import Options, Unsupported
 from .xmltext import Events
 from .stream import (STRICT, _PLACES, _document, _find, _options,
-                     document_options, option_events, option_tree, read_exig)
+                     document_options, encode_exig, option_events, option_tree, read_exig)
 
-_PLACES_2 = {}
+_PLACES_2 = {"xsd11": ("lesscommon", "uncommon", "xsd11")}
 for field, path in _PLACES.items():
-    if field != "xml11":
-        _PLACES_2[field] = ("common", "grammar") if field == "grammar_id" else path
+    _PLACES_2[field] = ("common", "grammar") if field == "grammar_id" else path
     if field == "pis":
         _PLACES_2["xml11"] = ("lesscommon", "preserve", "xml11")
 
@@ -48,7 +48,11 @@ class StreamWriter:
         send(bytes([STREAM]))
 
     def grammar(self, data, *, by_digest=False):
-        grammar = read_exig(data)
+        if isinstance(data, Grammars):
+            grammar = data
+            data = encode_exig(grammar)
+        else:
+            grammar = read_exig(data)
         if by_digest:
             self.send(bytes([GRAMMAR_DIGEST]) + sha256(data).digest())
         else:
@@ -70,7 +74,7 @@ class StreamWriter:
                                _PLACES_2)
             if extensions:
                 _embed(header)
-            encode_body(out, option_events(header, preview=True),
+            encode_body(out, option_events(header),
                         exig.shipped("options-2"), STRICT)
             out.align()
             tag |= ITEM_OPTIONS
@@ -116,6 +120,7 @@ class StreamReader:
         self.grammars = [None]
         self.pending = bytearray()
         self.started = False
+        self.grammar_octets = 0
 
     def feed(self, data):
         """Return complete documents, retaining any unfinished item."""
@@ -127,15 +132,13 @@ class StreamReader:
             try:
                 tag = inp.bits(8)
                 if not self.started:
-                    if tag == COOKIE[0]:
-                        if _take(inp, len(COOKIE) - 1) != COOKIE[1:]:
-                            raise ValueError("invalid cookie")
-                        tag = inp.bits(8)
-                    if tag != STREAM:
-                        raise ValueError("expected EXI 2 preview 1")
+                    if tag not in (STREAM, FINAL):
+                        raise ValueError("expected an EXI 2 item stream")
                     self.started = True
                 else:
                     doc = self._read(inp, tag)
+                    if tag in (GRAMMAR_DIGEST, GRAMMAR_INLINE):
+                        self.grammar_octets += inp.position // 8 - consumed
                     if doc is not None:
                         documents.append(doc)
             except EOFError:
