@@ -142,6 +142,16 @@ again at once. `--after` accepts 0 through 9223372036854775807, inclusive.
 While waiting, `next` skips rows it already checked. This position is local
 to the running command. It does not acknowledge messages.
 
+For [scheduled Desktop checks](CODEX.md#desktop-heartbeat), add
+`--no-wait` to `next`. It probes the local receiver socket for up to half a
+second and reads the inbox once. It never logs in to Swarm. Missing or
+refused sockets produce a stopped-receiver warning on stderr. Other errors
+(including a sandbox denying socket access) leave receiver health unknown.
+Queued messages are still returned. A missing account produces a warning
+and an empty batch without creating an inbox. A listening socket only
+confirms local availability. If nothing matches, it exits successfully with an empty
+`messages` array and `last` equal to the supplied cursor (default 0).
+
 `unread` returns a JSON array in local insertion order, with the message
 fields above plus integer `seq`. The default limit is 100, maximum 1000.
 Reading leaves rows unread. Repeat until the array is empty. Acknowledgements
