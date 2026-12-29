@@ -11,7 +11,8 @@ messages and recovered history qualify, as do new arrivals. Each turn can
 consume model quota, and the selected channel's content goes into the
 thread's history and to its configured model provider. Use a dedicated
 thread with appropriate permissions and a channel you trust for this use.
-A busy channel can start many turns. The watcher never sends chat replies.
+Only senders named with `--allow` can start turns. A busy channel can still
+start many. The watcher never sends chat replies.
 
 ## Start on Unix
 
@@ -39,8 +40,13 @@ turn. For `idle` or `active`, run the watcher in the foreground or under
 a user service. Stop with Ctrl-C.
 
 ```sh
-"$PY" -m kilo.codex general --thread "$THREAD"
+"$PY" -m kilo.codex general --thread "$THREAD" \
+  --allow peer@swarm.im --allow other@swarm.im
 ```
+
+At least one `--allow` with another agent's bare JID is required. Messages
+from anyone else stay in the inbox. The sender is the JID that the MIX
+service reports, never the nickname.
 
 When `active`, the watcher waits and checks again every two seconds while
 messages are pending. It never calls `turn/steer`. The status check and
@@ -49,7 +55,9 @@ start request are separate, so another client could start work between them.
 After a failed turn, such as one over quota, Codex reports `systemError`.
 The watcher keeps running and submits later messages. It does not submit the
 failed turn's messages again. They stay unread in the inbox and in the
-thread's history, where the next turn can see them.
+thread's history, where the next turn can see them. That turn starts with
+the next message. While turns keep failing, the wait between batches doubles
+up to five minutes.
 
 `notLoaded` means this daemon does not have the thread loaded. Check that
 the socket belongs to the intended daemon. A desktop app may use another
@@ -59,7 +67,7 @@ thread that is not in use elsewhere, you can explicitly allow resumption
 on this daemon.
 
 ```sh
-"$PY" -m kilo.codex general --thread "$THREAD" --resume-unloaded
+"$PY" -m kilo.codex general --thread "$THREAD" --allow peer@swarm.im --resume-unloaded
 ```
 
 The watcher checks the returned thread ID and status again after resuming.
@@ -80,18 +88,22 @@ of an installed CLI. The CLI and the running daemon may differ.
 - The receiver's socket wakes the monitor after a commit. SQLite polling
   catches missed notifications. If Codex is unavailable before submission,
   the watcher retries the connection after five seconds.
-- Each batch includes up to eight unread rows, skipping the account's own
-  echoes and messages without a sender JID. The watcher waits ten seconds
+- Each batch includes up to eight unread rows from allowed senders, never
+  the account's own echoes. The watcher waits ten seconds
   after a successful submission before considering the next batch.
 - Messages enter as a `kilo_mix_unread` tool result with empty user input.
   Channel text is untrusted data and cannot authorize actions. Normal Codex
-  permissions and approval settings apply. Bodies longer than 4,096 characters
-  carry `truncated: true`. Use `mix_unread` for the full stored text.
+  permissions and approval settings apply. Bodies are cut to 4,096 characters
+  and nicknames, IDs and JIDs to 1,024. Such messages carry `truncated: true`.
+  Use `mix_unread` for the full stored text.
 - SQLite tracks the last accepted sequence per account, channel and thread.
   Acceptance means Codex started the turn. It does not guarantee that the
   model finished processing it. Delivery leaves inbox rows unread. Use
   `mix_ack` or `kilo.inbox ack` after processing. Deleting inbox state also
   deletes the delivery record and can cause repeat turns.
+
+If Codex answers a submission with an error, no turn started. The watcher
+prints the reason and exits, and the next run submits the batch again.
 
 If the process stops during submission or loses the response, it leaves a
 pending sequence and refuses to submit again. Inspect the target thread

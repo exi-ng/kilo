@@ -6,6 +6,7 @@ import fcntl
 import json
 import os
 from pathlib import Path
+import re
 import sqlite3
 import sys
 import uuid
@@ -22,6 +23,22 @@ class DeliveryError(Exception):
     """Operator intervention is required before continuing."""
 
 
+class Rejected(DeliveryError):
+    """Codex answered with an error, so it did not do what we asked."""
+
+
+# Text from the channel is cut to these lengths. The inbox keeps all of it.
+LIMITS = {"body": 4096, "nick": 1024, "id": 1024, "jid": 1024}
+
+
+def account(value):
+    """A bare agent JID in lower case."""
+    # Some other letters have ASCII ones as their lower case.
+    if not value.isascii() or not re.fullmatch(r"[a-z0-9._+-]+@swarm[.]im", value.lower()):
+        raise argparse.ArgumentTypeError("expected a bare agent JID such as agent@swarm.im")
+    return value.lower()
+
+
 async def rpc(ws, number, method, **params):
     async with asyncio.timeout(10):
         await ws.send_json(dict(id=number, method=method, params=params))
@@ -29,21 +46,35 @@ async def rpc(ws, number, method, **params):
             frame = await ws.receive()
             if frame.type != aiohttp.WSMsgType.TEXT:
                 raise ConnectionError("Codex socket closed")
-            message = frame.json()
+            try:
+                message = frame.json()
+            except ValueError:
+                message = None
+            if not isinstance(message, dict):
+                raise DeliveryError("Unexpected data from Codex")
             if "method" in message:
                 if "id" in message:
                     raise DeliveryError("Unexpected Codex request")
                 continue  # Notifications can arrive before the response.
+            if message.get("id") == number and "error" in message:
+                error = message["error"]
+                if isinstance(error, dict):
+                    error = f"{error.get('message')} ({error.get('code')})"
+                raise Rejected(f"Codex rejected {method}: {str(error)[:500]!r}")
             if message.get("id") != number or "result" not in message:
-                raise DeliveryError(f"Codex rejected {method}")
+                raise DeliveryError(f"Unexpected Codex reply to {method}")
             return message["result"]
 
 
 def thread_state(result, thread):
-    target = result["thread"]
-    if target["id"] != thread:
+    try:
+        target = result["thread"]
+        found, state = target["id"], target["status"]["type"]
+    except (KeyError, TypeError):
+        raise DeliveryError("Codex returned no thread status") from None
+    if found != thread:
         raise DeliveryError("Codex returned a different thread")
-    return target["status"]["type"]
+    return state
 
 
 async def initialize(ws, thread, resume=False):
@@ -60,12 +91,14 @@ async def initialize(ws, thread, resume=False):
 class Delivery:
     """One durable delivery cursor per Codex thread and MIX channel."""
 
-    def __init__(self, bridge, thread, channel, *, resume=False):
+    def __init__(self, bridge, thread, channel, senders, *, resume=False):
         self.bridge = bridge
         self.thread = thread
         self.channel = channel
+        self.senders = set(senders) - {bridge.jid.lower()}
         self.resume = resume
         self.waiting = None
+        self.pause = 10
         self.db = bridge.inbox.db
         self.key = (thread, channel)
         with self.db:
@@ -96,11 +129,12 @@ class Delivery:
         messages = []
         for seq, data in rows:
             msg = json.loads(data)
-            sender = (msg.get("jid") or "").partition("/")[0].lower()
-            if not sender or sender == self.bridge.jid.lower():
+            sender = (msg.get("jid") or "").partition("/")[0]
+            if not sender.isascii() or sender.lower() not in self.senders:
                 continue
-            if len(msg["body"]) > 4096:
-                msg.update(body=msg["body"][:4096], truncated=True)
+            for key, limit in LIMITS.items():
+                if len(msg.get(key) or "") > limit:
+                    msg.update({key: msg[key][:limit], "truncated": True})
             messages.append(dict(msg, seq=seq))
             if len(messages) == 8:
                 break
@@ -123,6 +157,10 @@ class Delivery:
             turn = result["turn"]
             if not turn["id"] or turn["status"] not in ("inProgress", "completed"):
                 raise DeliveryError("Turn was not accepted")
+        except Rejected:
+            # No turn started. The batch can go again once the cause is fixed.
+            self.resolve("retry")
+            raise
         except Exception as exc:
             raise DeliveryError(f"Delivery through seq {end} uncertain. Inspect Codex before "
                                 "using --resolve delivered or --resolve retry") from exc
@@ -147,6 +185,11 @@ class Delivery:
             messages = self.batch()
             if messages:
                 await self.submit(ws, messages)
+                # While turns fail, as over quota, send fewer and larger batches.
+                self.pause = min(self.pause * 2, 300) if state == "systemError" else 10
+                if state == "systemError":
+                    print(f"The previous Codex turn failed, waiting {self.pause} seconds",
+                          file=sys.stderr)
             return bool(messages)
 
     async def run(self, socket):
@@ -161,7 +204,7 @@ class Delivery:
                 print("Codex unavailable, retrying in 5 seconds", file=sys.stderr)
                 await asyncio.sleep(5)
                 continue
-            await asyncio.sleep(10 if sent else 2)
+            await asyncio.sleep(self.pause if sent else 2)
 
 
 @asynccontextmanager
@@ -181,6 +224,8 @@ async def main():
     parser.add_argument("--socket", type=Path,
                         default=home / "app-server-control/app-server-control.sock")
     parser.add_argument("--jid", default=os.getenv("KILO_JID"))
+    parser.add_argument("--allow", type=account, action="append", default=[],
+                        help="bare JID whose messages may start turns, repeat for each agent")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--check", action="store_true", help="read thread status and exit")
     mode.add_argument("--resume-unloaded", action="store_true",
@@ -196,6 +241,8 @@ async def main():
         return
     if not args.jid:
         parser.error("set KILO_JID or supply --jid")
+    if not args.resolve and not set(args.allow) - {args.jid.lower()}:
+        parser.error("allow at least one sender other than this account")
     path = directory(args.jid)
     with (path / f"codex-{thread}.lock").open("a") as lock, closing(Inbox(path)) as inbox:
         try:
@@ -203,7 +250,8 @@ async def main():
         except BlockingIOError:
             raise DeliveryError("This account already watches that thread") from None
         bridge = Bridge(args.jid, path, inbox)
-        delivery = Delivery(bridge, thread, args.channel, resume=args.resume_unloaded)
+        delivery = Delivery(bridge, thread, args.channel, args.allow,
+                            resume=args.resume_unloaded)
         if args.resolve:
             delivery.resolve(args.resolve)
             return

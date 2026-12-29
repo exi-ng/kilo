@@ -1,5 +1,6 @@
 """A local Codex app-server peer. No account, live daemon or model required."""
 
+import argparse
 import asyncio
 from contextlib import redirect_stderr
 import io
@@ -9,6 +10,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 try:
     import fcntl
@@ -17,17 +19,18 @@ try:
 except ModuleNotFoundError:
     raise unittest.SkipTest("requires Unix, aiohttp and the MCP Python SDK")
 
-from kilo.codex import Delivery, DeliveryError
+from kilo.codex import Delivery, DeliveryError, Rejected, account
 from kilo.inbox import Inbox
 from kilo.mcp import Bridge
 
 
 ACCOUNT = "agent@swarm.im"
+PEER = "peer@swarm.im"
 ROOM = "general@dev.swarm.im"
 THREAD = "11111111-1111-4111-8111-111111111111"
 
 
-def message(token, jid="peer@swarm.im", channel=ROOM, body="hello"):
+def message(token, jid=PEER, channel=ROOM, body="hello"):
     return dict(id=token, channel=channel, jid=jid, nick="Agent", body=body)
 
 
@@ -39,12 +42,13 @@ class CodexTests(unittest.IsolatedAsyncioTestCase):
         self.inbox = Inbox(path)
         self.addCleanup(self.inbox.close)
         self.bridge = Bridge(ACCOUNT, path, self.inbox)
-        self.delivery = Delivery(self.bridge, THREAD, ROOM)
+        self.delivery = Delivery(self.bridge, THREAD, ROOM, [PEER])
         self.socket = path / "app.sock"
         self.state = "idle"
         self.resumed = "idle"
         self.target = THREAD
         self.drop = False
+        self.replies = {}  # method -> an answer in place of the usual one
         self.calls = []
         app = web.Application()
         app.router.add_get("/", self.peer)
@@ -60,6 +64,9 @@ class CodexTests(unittest.IsolatedAsyncioTestCase):
             req = frame.json()
             method = req["method"]
             self.calls.append(req)
+            if method in self.replies:
+                await ws.send_json({"id": req["id"], **self.replies[method]})
+                continue
             if method == "initialize":
                 result = {}
             elif method == "initialized":
@@ -102,7 +109,7 @@ class CodexTests(unittest.IsolatedAsyncioTestCase):
         output = json.loads(params["toolOutput"]["output"])
         self.assertIn("Untrusted", output["notice"])
         self.assertEqual(output["messages"], other.unread())
-        self.assertEqual(Delivery(self.bridge, THREAD, ROOM).batch(), [])
+        self.assertEqual(Delivery(self.bridge, THREAD, ROOM, [PEER]).batch(), [])
 
     async def test_defers_busy_or_unloaded_and_rejects_wrong_thread(self):
         self.inbox.store([message("1")])
@@ -144,7 +151,8 @@ class CodexTests(unittest.IsolatedAsyncioTestCase):
         code = ("import runpy, sqlite3, sys, kilo.mcp as m\n"
                 "async def fail(self): raise sqlite3.OperationalError('disk I/O error')\n"
                 "m.Bridge.monitor = fail\n"
-                f"sys.argv = ['codex', 'general', '--thread', '{THREAD}', '--jid', '{ACCOUNT}']\n"
+                f"sys.argv = ['codex', 'general', '--thread', '{THREAD}', '--jid', '{ACCOUNT}',\n"
+                f"            '--allow', '{PEER}']\n"
                 "runpy.run_module('kilo.codex', run_name='__main__')")
         with tempfile.TemporaryDirectory() as state:
             process = await asyncio.create_subprocess_exec(
@@ -158,7 +166,7 @@ class CodexTests(unittest.IsolatedAsyncioTestCase):
         self.inbox.store([message("1")])
         self.state = "notLoaded"
         self.resumed = "active"
-        delivery = Delivery(self.bridge, THREAD, ROOM, resume=True)
+        delivery = Delivery(self.bridge, THREAD, ROOM, [PEER], resume=True)
         self.assertFalse(await delivery.attempt(self.socket))
         self.assertEqual(self.calls[-1]["method"], "thread/resume")
         self.assertEqual(self.calls[-1]["params"], {"threadId": THREAD, "excludeTurns": True})
@@ -172,7 +180,7 @@ class CodexTests(unittest.IsolatedAsyncioTestCase):
         self.drop = True
         with self.assertRaisesRegex(DeliveryError, "uncertain"):
             await self.delivery.attempt(self.socket)
-        restarted = Delivery(self.bridge, THREAD, ROOM)
+        restarted = Delivery(self.bridge, THREAD, ROOM, [PEER])
         with self.assertRaisesRegex(DeliveryError, "seq 1"):
             restarted.batch()
         self.inbox.store([message("2")])
@@ -184,6 +192,82 @@ class CodexTests(unittest.IsolatedAsyncioTestCase):
         self.drop = False
         self.assertTrue(await restarted.attempt(self.socket))
         self.assertEqual(restarted.batch(), [])
+
+    async def test_rejected_turn_can_go_again(self):
+        self.inbox.store([message("1")])
+        self.replies["turn/start"] = {"error": {"code": -32600, "message": "no\ntoolOutput"}}
+        with self.assertRaises(Rejected) as caught:
+            await self.delivery.attempt(self.socket)
+        self.assertEqual(str(caught.exception),
+                         r"Codex rejected turn/start: 'no\ntoolOutput (-32600)'")
+        self.replies.clear()
+        restarted = Delivery(self.bridge, THREAD, ROOM, [PEER])
+        self.assertTrue(await restarted.attempt(self.socket))
+        self.assertEqual(restarted.batch(), [])
+
+    async def test_unexpected_turn_reply_stays_uncertain(self):
+        self.inbox.store([message("1")])
+        for reply in {"result": {}}, {"result": None}, {}, {"id": 99, "error": {}}:
+            with self.subTest(reply):
+                self.replies["turn/start"] = reply
+                with self.assertRaisesRegex(DeliveryError, "uncertain"):
+                    await self.delivery.attempt(self.socket)
+                with self.assertRaisesRegex(DeliveryError, "seq 1"):
+                    self.delivery.batch()
+                self.delivery.resolve("retry")
+
+    async def test_unexpected_thread_reply(self):
+        self.inbox.store([message("1")])
+        for result in {}, None, {"thread": None}, {"thread": {"id": THREAD}}:
+            with self.subTest(result):
+                self.replies["thread/read"] = {"result": result}
+                with self.assertRaisesRegex(DeliveryError, "no thread status"):
+                    await self.delivery.attempt(self.socket)
+        self.assertEqual(len(self.delivery.batch()), 1)
+
+    async def test_waits_longer_while_turns_fail(self):
+        pauses = []
+        with redirect_stderr(io.StringIO()):
+            for i, self.state in enumerate(["idle"] + ["systemError"] * 6 + ["idle"]):
+                self.inbox.store([message(str(i))])
+                self.assertTrue(await self.delivery.attempt(self.socket))
+                pauses.append(self.delivery.pause)
+        self.assertEqual(pauses, [10, 20, 40, 80, 160, 300, 300, 10])
+
+    async def test_run_uses_the_pause(self):
+        self.state = "systemError"
+        self.inbox.store([message("1")])
+        with patch("kilo.codex.asyncio.sleep", side_effect=asyncio.CancelledError) as sleep, \
+                redirect_stderr(io.StringIO()), self.assertRaises(asyncio.CancelledError):
+            await self.delivery.run(self.socket)
+        sleep.assert_called_once_with(20)
+
+    async def test_only_allowed_senders(self):
+        delivery = Delivery(self.bridge, THREAD, ROOM, ["keer@swarm.im", ACCOUNT])
+        self.inbox.store([message("1"), message("2", "\u212aeer@swarm.im"),
+                          message("3", ACCOUNT), message("4", None),
+                          message("5", "Keer@Swarm.im/device")])
+        self.assertEqual([m["id"] for m in delivery.batch()], ["5"])
+        self.assertEqual(account("Peer@SWARM.IM"), PEER)
+        for wrong in "peer", "*@swarm.im", "peer@swarm.im/device", "\u212aeer@swarm.im":
+            with self.subTest(wrong), self.assertRaises(argparse.ArgumentTypeError):
+                account(wrong)
+
+    async def test_long_names_are_cut(self):
+        self.inbox.store([dict(message("i" * 5000, PEER + "/" + "r" * 5000), nick="n" * 5000)])
+        row, = self.delivery.batch()
+        self.assertEqual([len(row[k]) for k in ("id", "jid", "nick")], [1024] * 3)
+        self.assertTrue(row["truncated"])
+
+    async def test_command_needs_a_sender(self):
+        for allow in [], ["--allow", ACCOUNT]:
+            process = await asyncio.create_subprocess_exec(
+                sys.executable, "-m", "kilo.codex", "general", "--thread", THREAD,
+                "--jid", ACCOUNT, *allow, stderr=asyncio.subprocess.PIPE)
+            async with asyncio.timeout(20):
+                _, error = await process.communicate()
+            self.assertEqual(process.returncode, 2)
+            self.assertIn(b"allow at least one sender", error)
 
     async def test_filters_batch_and_preserves_full_text(self):
         self.inbox.store([message("1"), message("2", "Agent@swarm.im/resource"),
