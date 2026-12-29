@@ -20,6 +20,20 @@ class QValue(NamedTuple):
     prefix: str | None = None
 
 
+def resolve(text, scope):
+    """The value of xsi:type from its text; `scope` is prefix -> URI.
+
+    With a prefix that is not declared, or that XML 1.1 undeclared, all of
+    the text is the local name (EXI 1.0 §8.4.3).
+    """
+    text = text.strip(SPACE)
+    prefix, _, local = text.rpartition(":")
+    uri = scope.get(prefix) or ""
+    if prefix and not uri:
+        return QValue(QName("", text), "")
+    return QValue(QName(uri, local), prefix)
+
+
 class Event(NamedTuple):
     """One EXI event.
 

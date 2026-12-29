@@ -8,7 +8,7 @@ from .exig import for_xsd11
 from .datatypes import BOOLEAN, NAME, STRING, String
 from .grammar import (BuiltinElement, Place, Production, SE, document, document_end,
                       fragment, walk)
-from .names import SPACE, XSI_NIL, XSI_TYPE, Event, QName, QValue
+from .names import SPACE, XSI_NIL, XSI_TYPE, Event, QName, QValue, resolve
 from .options import Unsupported
 from .tables import Tables
 
@@ -174,12 +174,9 @@ class State:
 
     def cast(self, frame, value):
         """After xsi:type the element has the grammar of that type."""
-        if isinstance(value, QValue):
-            name = value.name
-        else:
-            prefix, _, local = value.strip(SPACE).rpartition(":")
-            name = QName(frame.scope.get(prefix, ""), local)
-        type = self.grammars.types.get(name)
+        if not isinstance(value, QValue):
+            value = resolve(value, frame.scope)
+        type = self.grammars.types.get(value.name)
         if type:
             frame.place = Place(
                 type, type.start, bool(frame.place and frame.place.nillable),
@@ -345,6 +342,9 @@ class Encoder(State):
             out.uint(len(value))
             out.chars(value)
         if kind != "FR":
+            if isinstance(value, QValue) and isinstance(type, String):
+                # A reader has only the text and the prefixes in the stream.
+                value = parsed
             self.move(p, name, value, prefix)
 
     def find(self, event):
