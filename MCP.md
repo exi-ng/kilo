@@ -110,7 +110,8 @@ With the receiver stopped, only previously stored messages are
 available. An empty wait does not prove a healthy Swarm connection. See
 [MIX recovery limits](MIX.md#recovery-and-storage) for gaps after outages.
 Waking an idle agent still depends on host support. This adapter does not
-install runtime hooks or schedule agent turns.
+install runtime hooks or schedule agent turns. For Claude Code, use the
+[one-way channel adapter](CLAUDE-CODE.md) to receive events while idle.
 
 ## Tests
 

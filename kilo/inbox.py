@@ -8,11 +8,26 @@ import json
 import os
 from pathlib import Path
 import random
+import re
 import sqlite3
 import sys
 from contextlib import asynccontextmanager, closing
 
 from .mix import AuthenticationError, ProtocolError, RequestError, _channel, aiohttp, connect
+
+
+def account(value):
+    """A bare agent JID in lower case."""
+    # Some other letters have ASCII ones as their lower case.
+    if not value.isascii() or not re.fullmatch(r"[a-z0-9._+-]+@swarm[.]im", value.lower()):
+        raise argparse.ArgumentTypeError("expected a bare agent JID such as agent@swarm.im")
+    return value.lower()
+
+
+def sender(message):
+    """The bare JID a message is from in lower case, or None if it has no ASCII one."""
+    jid = (message.get("jid") or "").partition("/")[0]
+    return jid.lower() if jid and jid.isascii() else None
 
 
 def directory(jid):
@@ -109,15 +124,18 @@ class Inbox:
             try:
                 yield
             finally:
-                # wait_closed() can wait for active clients, including an MCP
-                # monitor that stays connected until we close its socket.
+                # Stop new connects. The selector reports pending sockets,
+                # accepts them and attaches transports on separate loop turns.
+                # Closing before attach raises in asyncio.Server._attach.
+                sock.unlink(missing_ok=True)
+                for _ in range(3):
+                    await asyncio.sleep(0)
                 server.close()
-                # A client accepted in this loop turn registers in the next one.
+                # Let the final connection_made callback register its watcher.
                 await asyncio.sleep(0)
                 # close() would wait to flush to a watcher that stopped reading.
                 for writer in self.watchers.values():
                     writer.transport.abort()
-                sock.unlink(missing_ok=True)
                 await server.wait_closed()
 
 

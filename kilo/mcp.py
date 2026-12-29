@@ -184,6 +184,8 @@ async def supervise(bridge):
     try:
         await bridge.monitor()
     except Exception as exc:
+        while isinstance(exc, ExceptionGroup):
+            exc = exc.exceptions[0]
         # Exit directly. The SDK reads stdin in a thread that cancellation cannot
         # interrupt, so a normal exit would wait for more input from the host.
         print(f"inbox monitor failed: {type(exc).__name__}", file=sys.stderr, flush=True)
