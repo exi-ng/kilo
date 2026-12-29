@@ -5,7 +5,8 @@ from xml.parsers import expat
 from xml.sax.saxutils import escape, quoteattr
 
 from .options import Unsupported
-from .names import SPACE, XML, XSD, XSI, XSI_TYPE, Event, QName, QValue
+from .names import (SPACE, XML, XSD, XSI, XSI_TYPE, Event, QName, QValue,
+                    resolve)
 
 # Prefixes for names that arrive without one.
 KNOWN = {
@@ -219,8 +220,7 @@ class _Reader:
                 raise ValueError("undeclared attribute prefix")
             value = value.translate(self.controls)
             if name == XSI_TYPE:
-                p, _, local = value.strip(SPACE).rpartition(":")
-                value = QValue(QName(self.scopes[-1].get(p, ""), local), p)
+                value = resolve(value, self.scopes[-1])
             self.add("AT", name, value, prefix)
 
     def end(self, tag):

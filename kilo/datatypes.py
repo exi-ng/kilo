@@ -156,7 +156,9 @@ class Float(Datatype):
     def __init__(self, xsd11=False):
         self.xsd11 = xsd11
 
-    SPECIAL = -(1 << 14)  # the exponent of INF, -INF and NaN
+    # The exponent of INF, -INF and NaN. Other exponents are nearer to 0,
+    # and a mantissa is a signed 64-bit integer (§7.1.4).
+    SPECIAL = -(1 << 14)
 
     def parse(self, text):
         text = text.strip(SPACE)
@@ -178,7 +180,10 @@ class Float(Datatype):
         exponent = int(match[4] or 0) - len(fraction) + zeros
         if not self.SPECIAL < exponent < -self.SPECIAL:
             raise ValueError("exponent out of range")
-        return int(match[1] + digits), exponent
+        mantissa = int(match[1] + digits)
+        if not -(1 << 63) <= mantissa < 1 << 63:
+            raise ValueError("mantissa over 64 bits")
+        return mantissa, exponent
 
     def put(self, out, value, tables, name):
         for part in value:
