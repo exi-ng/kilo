@@ -15,12 +15,13 @@ from importlib import resources
 from . import datatypes as dt
 from .grammar import AT, SE, Element, Grammars, Production, State, Type
 from .names import XSD, XSD_TYPES, Event, QName
-from .pieces import Number, Pieces, PieceState
+from .pieces import Number, Pieces, PieceState, Tokens
 from .tables import SCHEMA
 from .xmltext import read_xml
 
 DRAFT_1 = "urn:exig:draft-1"
 DRAFT_2 = "urn:exig:draft-2"
+TOKENS_ID = "urn:exig:draft-2:tokens-1"
 UNION_ID = "urn:exig:draft-2:union-1"
 
 # The built-in types others derive from, which xsi:type can replace.
@@ -178,6 +179,11 @@ class _Builder:
                 simple = dt.builtin(name, xsd11=True)
                 start = State([Production("CH", type=simple, next=end)])
                 self.types.append(Type(QName(XSD, name), start, start))
+        extension = None
+        if any(n.tag == "pieces" and "tokens" in n.attributes for n in nodes):
+            extension = TOKENS_ID
+        elif any(n.tag == "union" for n in nodes):
+            extension = UNION_ID
         return Grammars(
             names=self.names,
             types={t.name: t for t in self.types if t.name},
@@ -185,7 +191,7 @@ class _Builder:
             attributes={self.name(n): self.simple[n.number("type")]
                         for n in attributes},
             document=events, elements=self.elements,
-            has_union=any(n.tag == "union" for n in nodes),
+            extension_id=extension,
             requires_xsd11=any(n.tag in dt.XSD11_EXTRA for n in nodes))
 
     def builtin_types(self):
@@ -249,10 +255,15 @@ class _Builder:
                 states = [PieceState() for _ in node]
                 for state, n in zip(states, node):
                     for p in n:
-                        to = states[p.number("next")] \
-                            if "next" in p.attributes else state
+                        to = state
+                        if "next" in p.attributes:
+                            index = p.number("next")
+                            if not 0 <= index < len(states):
+                                raise ValueError("invalid piece state reference")
+                            to = states[index]
                         state.productions.append(self.piece(p, to))
-                return Pieces(states, node.true("exact"))
+                cls = Tokens if node.true("tokens") else Pieces
+                return cls(states, node.true("exact"))
             case "enumeration":
                 return dt.Enumeration([v.text for v in node],
                                       self.simple[node.number("base")])

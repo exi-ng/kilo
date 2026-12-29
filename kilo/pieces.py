@@ -18,9 +18,10 @@ there is one way at most to take a text to pieces, and no need to search.
 import re
 from dataclasses import dataclass, field
 
-from .bits import width
+from .bits import BitReader, BitWriter, width
 from .datatypes import Datatype, Decimal
 from .names import SPACE
+from .tables import Tables
 
 NUMBER = re.compile(r"[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
 
@@ -157,13 +158,89 @@ class Pieces(Datatype):
         state = self.states[0]
         while True:
             productions = state.productions
-            what, state = productions[inp.bits(width(len(productions)))]
+            index = inp.bits(width(len(productions)))
+            if index >= len(productions):
+                raise ValueError("unused piece selector")
+            what, state = productions[index]
             if what is None:
                 return
             if isinstance(what, str):
                 yield what, False
             else:
                 yield what.get(inp, tables, name), isinstance(what, Number)
+
+
+class Tokens(Pieces):
+    """Explicit literals delimit whole values of any EXIG simple type."""
+
+    def __init__(self, states, exact):
+        super().__init__(states, exact)
+        # Every path through a cycle needs a choice to leave it. Otherwise
+        # even a zero-bit production could keep a decoder busy forever.
+        incoming = {state: [] for state in states}
+        ends = set()
+        for state in states:
+            for what, to in state.productions:
+                if what is None:
+                    ends.add(state)
+                    continue
+                if what == "":
+                    raise ValueError("empty token delimiter")
+                if isinstance(what, Datatype):
+                    if len(state.productions) != 1 or any(
+                            isinstance(t, Datatype) for t, _ in to.productions):
+                        raise ValueError("typed fields need separate delimiter states")
+                incoming[to].append(state)
+        while ends:
+            for previous in incoming.pop(ends.pop()):
+                if previous in incoming:
+                    ends.add(previous)
+        if incoming or not states:
+            raise ValueError("token state without a path to end")
+
+    def parse(self, text):
+        state = self.states[0]
+        pieces = []
+        pos = 0
+        while True:
+            choices = state.productions
+            field, following = choices[0]
+            if isinstance(field, Datatype):
+                # Consume a nonempty field up to the earliest delimiter.
+                stops = (text.find(t, pos) for t, _ in following.productions
+                         if t is not None)
+                stop = min((i for i in stops if i >= 0), default=len(text))
+                if stop == pos:
+                    raise ValueError("empty typed field")
+                raw = text[pos:stop]
+                parsed = field.parse(raw)
+                if self.exact:
+                    # Test the member's actual spelling without changing
+                    # either side's string tables.
+                    out = BitWriter()
+                    field.put(out, parsed, Tables(), None)
+                    out.align()
+                    if field.get(BitReader(out.octets), Tables(), None) != raw:
+                        raise ValueError("typed field changes spelling")
+                pieces.append((0, 1, field, parsed))
+                pos, state = stop, following
+                continue
+
+            for index, (literal, following) in enumerate(choices):
+                if literal is None:
+                    if pos == len(text):
+                        pieces.append((index, len(choices), None, None))
+                        return pieces
+                elif text.startswith(literal, pos):
+                    pieces.append((index, len(choices), None, literal))
+                    pos += len(literal)
+                    state = following
+                    break
+            else:
+                raise ValueError("expected a token delimiter or end")
+
+    def get(self, inp, tables, name):
+        return "".join(value for value, _ in self.read(inp, tables, name))
 
 
 def goes_without_saying(tokens, i):

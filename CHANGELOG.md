@@ -3,6 +3,39 @@
 This tracks experimental Kilo wire decisions for other implementations.
 Entries describe Kilo's proposals, which may change before standardization.
 
+## Unreleased — delimited typed tokens, revision 1
+
+Use `urn:exig:draft-2:tokens-1` as the grammar file schema ID when any
+`pieces` declaration has a `tokens` attribute, even if explicitly false.
+This takes precedence over the union ID. The [schema](schemas/exig-2-tokens.xsd)
+and [bootstrap](kilo/grammars/exig-2-tokens.xml) include ordered unions.
+Omit the attribute to keep the previous bootstrap. Framing is unchanged.
+
+For `tokens="true"` start at state zero and follow these rules.
+
+1. A field state contains one `piece` and nothing else. It leads to a
+   delimiter state. Delimiter states contain distinct nonempty `text`
+   literals and at most one `end`. Every state must have a path to an end.
+2. Consume the nonempty field up to, but excluding, the earliest occurrence
+   of any following literal. If none occurs, consume the remaining input.
+   Parse the whole field with the referenced simple type. With `exact="true"`
+   reject a field whose selected representation decodes to a different
+   spelling. No retries with a later union member.
+3. At a delimiter state take the first matching literal in declaration order.
+   End only at input exhaustion with an end production. There is no escaping
+   or backtracking. A missing transition fails the typed production.
+4. Write the ordinary zero-based piece selector in declaration order, then
+   the existing datatype payload for a field. A field selector costs zero
+   bits. Literals and end have no payload. Reject unused selector codes.
+   Concatenate decoded values and literals directly, without implicit spaces.
+   Lexical preservation still encodes the whole value as a string.
+
+The [EXI-NG logo](tests/exi2/exi-ng.svg) comes from `exi/assets/exi-ng.svg`.
+The [example grammar](tests/exi2/exi-ng.grammar.xml) and
+[strict stream](tests/exi2/exi-ng.exi) retain indentation and omit comments.
+The complete 765-byte stream has SHA-256
+`cd294ec6b90aeb8ae6c279c4083d5d4d51900a09542544319c37dfe895e094f1`.
+
 ## Unreleased — ordered EXIG 2 unions, revision 1
 
 ### Grammar dispatch
@@ -13,7 +46,7 @@ Entries describe Kilo's proposals, which may change before standardization.
   `urn:exig:draft-2:union-1`, use the [union bootstrap](kilo/grammars/exig-2-union.xml)
   compiled from [the extended schema](schemas/exig-2-union.xsd). The EXIG XML
   element namespace remains `urn:exig:draft-2`.
-- Use that ID exactly when at least one union is declared, including an
+- In the absence of the tokens extension, use that ID for any union, including an
   unused union. Keep the original `urn:exig:draft-2` bootstrap and existing
   bytes for ordinary EXIG 2 files. EXIG 1 is unchanged. Implementations
   lacking this extension should report an unsupported grammar.

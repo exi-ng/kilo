@@ -167,7 +167,7 @@ grammars and `info` reports grammar sizes and per-document options.
 `StreamWriter.grammar` accepts either .exig bytes or a grammar object such as
 the result of `learn(events)`. For objects, `encode_exig(grammar)` produces
 the exact file bytes used inline or hashed for a digest. Kilo writes EXIG 2
-as a strict bit-packed EXI 1 document. Without unions the `schemaId` is
+as a strict bit-packed EXI 1 document. Without extensions the `schemaId` is
 `urn:exig:draft-2`. This experimental convention selects the built-in
 [EXIG 2 grammar](kilo/grammars/exig-2.xml) independently of application
 document options. The bootstrap grammar takes no stream number. Existing
@@ -201,7 +201,7 @@ a value outside all members fails. An explicit string member provides a
 fallback. With `Options(lexical_values=True)`, Kilo preserves the original
 spelling using its ordinary lexical string path, bypassing member selection.
 
-Union-bearing files use the experimental `urn:exig:draft-2:union-1` schema ID.
+Union-bearing files without token mode use the experimental `urn:exig:draft-2:union-1` schema ID.
 Only use them with peers supporting this bootstrap. See the
 [parser changelog](CHANGELOG.md) for wire details and test vectors.
 
@@ -234,6 +234,31 @@ a type that would take it too. A grammar that breaks this is refused.
 The learner takes numbers this freely only in the SVG attributes listed in
 [learn.py](kilo/learn.py). Everywhere else a number has to come back as it was spelled,
 so an id such as `p007` is safe.
+
+### Delimited typed tokens
+
+Use `tokens="true"` on an explicit pieces grammar when a field needs its own
+datatype. This example represents `#1E293B` as a fixed hash and a hexBinary
+value (built-in 28). The hash costs no bits.
+
+```xml
+<pieces tokens="true" exact="true">
+  <state><text next="1">#</text></state>
+  <state><piece type="28" next="2"/></state>
+  <state><end/></state>
+</pieces>
+```
+
+A field consumes text up to the first literal of the following state or the
+end of input. Write every separator explicitly, including spaces. Use a union
+for alternative types in one field. With `exact="true"` the spelling must
+survive encoding and decoding, so lowercase hex needs a string alternative
+at the whole-value level or a different grammar.
+
+The [EXI-NG logo example](tests/exi2/exi-ng.grammar.xml) uses bounded integers
+for coordinate pairs and translation, and a palette with hexBinary fallback
+for colors. The [parser changelog](CHANGELOG.md) specifies the extended
+bootstrap. Existing numeric pieces and inferred grammars keep their behavior.
 
 ### Sizes
 

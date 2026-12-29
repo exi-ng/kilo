@@ -26,8 +26,8 @@ def encode(events, grammars=None, options=Options()):
 
 def encode_1(events, grammars=None, options=Options(), *, bare=False):
     """An EXI 1.0 stream. A `bare` one does not carry its options."""
-    if grammars is not None and grammars.has_union:
-        raise Unsupported("union values require EXI 2")
+    if grammars is not None and grammars.extension_id:
+        raise Unsupported("union and token values require EXI 2")
     if options.xml11 or options.xsd11 or getattr(events, "xml11", False):
         raise Unsupported("version options require EXI 2")
     out = BitWriter()
@@ -88,8 +88,8 @@ def open_stream(octets, grammars=None, options=None):
         doc = docs[0]
         return _SingleDocument(doc, reader.grammars[doc.grammar])
     options = sent or options or Options()
-    if grammars is not None and grammars.has_union:
-        raise Unsupported("union values require EXI 2")
+    if grammars is not None and grammars.extension_id:
+        raise Unsupported("union and token values require EXI 2")
     if options.xml11 or options.xsd11:
         raise Unsupported("version options require EXI 2")
     if options.grammar_id == "" and grammars is None:
@@ -100,13 +100,15 @@ def open_stream(octets, grammars=None, options=None):
     return Decoder(inp, grammars, options)
 
 
+_BOOTSTRAPS = {exig.DRAFT_2: "exig-2", exig.UNION_ID: "exig-2-union",
+               exig.TOKENS_ID: "exig-2-tokens"}
+
+
 def encode_exig(grammars):
     """A self-identifying EXIG 2 file, independent of document options."""
-    if grammars.has_union:
-        return encode_1(grammars.document, exig.shipped("exig-2-union"),
-                        Options(strict=True, grammar_id=exig.UNION_ID))
-    return encode_1(grammars.document, exig.shipped("exig-2"),
-                    Options(strict=True, grammar_id=exig.DRAFT_2))
+    schema_id = grammars.extension_id or exig.DRAFT_2
+    return encode_1(grammars.document, exig.shipped(_BOOTSTRAPS[schema_id]),
+                    Options(strict=True, grammar_id=schema_id))
 
 
 def read_exig(octets):
@@ -115,12 +117,11 @@ def read_exig(octets):
     if version != 1:
         raise ValueError("expected an EXI 1 grammar file")
     schema_id = options.grammar_id if options else None
-    name = {exig.DRAFT_2: "exig-2", exig.UNION_ID: "exig-2-union"}.get(
-        schema_id, "exig-1")
+    name = _BOOTSTRAPS.get(schema_id, "exig-1")
     decoder = open_stream(octets, exig.shipped(name))
     grammar = exig.grammars(decoder)
-    if grammar.has_union != (schema_id == exig.UNION_ID):
-        raise ValueError("union declaration and grammar ID disagree")
+    if schema_id in _BOOTSTRAPS and schema_id != (grammar.extension_id or exig.DRAFT_2):
+        raise ValueError("EXIG declarations and grammar ID disagree")
     inp = decoder.inp
     if inp.bits(-inp.position & 7) or inp.position != len(octets) * 8:
         raise ValueError("trailing data in grammar file")
