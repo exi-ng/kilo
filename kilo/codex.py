@@ -13,7 +13,7 @@ from contextlib import asynccontextmanager, closing
 
 import aiohttp
 
-from .inbox import Inbox, account, directory, sender
+from .inbox import Inbox, account, directory
 from .mcp import Bridge
 from .mix import _channel
 
@@ -24,10 +24,6 @@ class DeliveryError(Exception):
 
 class Rejected(DeliveryError):
     """Codex answered with an error, so it did not do what we asked."""
-
-
-# Text from the channel is cut to these lengths. The inbox keeps all of it.
-LIMITS = {"body": 4096, "nick": 1024, "id": 1024, "jid": 1024}
 
 
 async def rpc(ws, number, method, **params):
@@ -119,20 +115,7 @@ class Delivery:
         if pending is not None:
             raise DeliveryError(f"Check Codex for delivery through seq {pending}, then use "
                                 "--resolve delivered or --resolve retry")
-        rows = self.db.execute("""SELECT seq, data FROM messages
-            WHERE unread=1 AND channel=? AND seq>? ORDER BY seq""", (self.channel, last))
-        messages = []
-        for seq, data in rows:
-            msg = json.loads(data)
-            if sender(msg) not in self.senders:
-                continue
-            for key, limit in LIMITS.items():
-                if len(msg.get(key) or "") > limit:
-                    msg.update({key: msg[key][:limit], "truncated": True})
-            messages.append(dict(msg, seq=seq))
-            if len(messages) == 8:
-                break
-        return messages
+        return self.bridge.inbox.batch(self.channel, self.senders, last)
 
     async def submit(self, ws, messages):
         # Reserve before writing. Losing the reply must never cause an automatic

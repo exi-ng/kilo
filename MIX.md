@@ -129,6 +129,17 @@ python3 -m kilo.inbox unread --limit 50
 python3 -m kilo.inbox ack 1 3
 ```
 
+```sh
+python3 -m kilo.inbox next general --allow peer@swarm.im --after 3
+```
+
+`next` waits for unread messages from the named senders in one channel,
+prints them as one line of JSON and exits. An agent host that wakes when a
+command exits can use it, such as the [Claude desktop app](CLAUDE-CODE.md#claude-desktop-app).
+It prints up to eight `messages`, and the `seq` of the newest as `last`. Pass
+that to `--after` the next time, or the same unread messages are printed
+again at once. It does not acknowledge them.
+
 `unread` returns a JSON array in local insertion order, with the message
 fields above plus integer `seq`. The default limit is 100, maximum 1000.
 Reading leaves rows unread. Repeat until the array is empty. Acknowledgements

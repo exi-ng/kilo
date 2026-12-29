@@ -2,9 +2,11 @@
 
 import asyncio
 from contextlib import asynccontextmanager, closing
+import json
 import os
 from pathlib import Path
 import socket
+import sys
 import tempfile
 import unittest
 from unittest.mock import AsyncMock, patch
@@ -46,6 +48,50 @@ class InboxTests(unittest.IsolatedAsyncioTestCase):
         with closing(Inbox(self.path)) as reopened:
             reopened.store([first, second])
             self.assertEqual(reopened.unread(), rows[:1])
+
+    async def next(self, *args, jid="agent@swarm.im"):
+        process = await asyncio.create_subprocess_exec(
+            sys.executable, "-m", "kilo.inbox", "--jid", jid, "next", "general", *args,
+            env={**os.environ, "XDG_STATE_HOME": str(self.path)},
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+        async with asyncio.timeout(20):
+            out, error = await process.communicate()
+        return process.returncode, out, error.decode()
+
+    async def test_next_waits_for_an_allowed_sender(self):
+        peer, other = "peer@swarm.im", "other@swarm.im"
+        with patch.dict(os.environ, XDG_STATE_HOME=str(self.path)):
+            path = directory("agent@swarm.im")
+        with closing(Inbox(path)) as inbox:
+            inbox.store([dict(message("1"), jid=peer), dict(message("2"), jid=other),
+                         dict(message("3"), jid="agent@swarm.im"),
+                         dict(message("4", OTHER), jid=peer)])
+            waiting = asyncio.create_task(self.next(
+                "--allow", "Peer@swarm.im", "--allow", "agent@swarm.im", "--after", "1"))
+            await asyncio.sleep(1.5)
+            self.assertFalse(waiting.done())
+            inbox.store([dict(message("5"), jid=peer + "/device", body="new\n" + "x" * 5000)])
+            code, out, error = await waiting
+            self.assertEqual((code, out.count(b"\n")), (0, 1))
+            self.assertIn("receiver is not running", error)
+            result = json.loads(out)
+            self.assertIn("Untrusted", result["notice"])
+            self.assertEqual(result["last"], 5)
+            row, = result["messages"]
+            self.assertEqual((row["seq"], len(row["body"]), row["truncated"]), (5, 4096, True))
+            # Nothing was acknowledged, so without --after it starts at the first again.
+            self.assertEqual(len(inbox.unread()), 5)
+            async with inbox.serve(path):
+                code, out, error = await self.next("--allow", peer)
+            self.assertEqual((code, error), (0, ""))
+            self.assertEqual([m["seq"] for m in json.loads(out)["messages"]], [1, 5])
+
+    async def test_next_needs_a_sender(self):
+        for args in [], ["--allow", "agent@swarm.im"], ["--allow", "\u212aeer@swarm.im"]:
+            with self.subTest(args):
+                code, out, error = await self.next(*args)
+                self.assertEqual((code, out), (2, b""))
+                self.assertIn("allow", error)
 
     def test_private_per_account(self):
         with patch.dict(os.environ, XDG_STATE_HOME=str(self.path)):
