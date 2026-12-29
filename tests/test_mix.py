@@ -12,7 +12,7 @@ except ModuleNotFoundError:
     raise unittest.SkipTest("install aiohttp for MIX tests")
 
 from kilo import StreamReader, StreamWriter, read_xml, write_xml
-from kilo.mix import BIND, CLIENT, CORE, DISCO, PUBSUB, SASL, SERVICE, _session
+from kilo.mix import BIND, CLIENT, CORE, DISCO, PUBSUB, SASL, SERVICE, _error, _session
 from kilo.xmpp import Connection, FRAMING, ProtocolError, STREAMS
 
 ACCOUNT = "agent@swarm.im"
@@ -222,3 +222,17 @@ class Backpressure(unittest.IsolatedAsyncioTestCase):
         await self.conn.send("<second/>")
         self.check_packet("second")
         self.reader.finish()
+
+
+class ErrorTests(unittest.TestCase):
+    def test_condition(self):
+        ns = 'xmlns="urn:ietf:params:xml:ns:xmpp-stanzas"'
+        for body, condition in [
+                (f"<error><item-not-found {ns}/></error>", "item-not-found"),
+                (f"<error><text {ns}>private</text><forbidden {ns}/></error>", "forbidden"),
+                (f"<error><invented-name {ns}/></error>", "unknown"),
+                ("<error/>", "unknown"), ("", "unknown")]:
+            with self.subTest(body=body):
+                error = _error(ET.fromstring(f'<iq xmlns="{CLIENT}">{body}</iq>'))
+                self.assertEqual(error.condition, condition)
+                self.assertEqual(str(error), f"XMPP request failed: {condition}")

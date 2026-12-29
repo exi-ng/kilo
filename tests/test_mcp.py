@@ -19,6 +19,7 @@ except ModuleNotFoundError:
 
 from kilo.inbox import Inbox, directory
 from kilo.mcp import Bridge, URI
+from kilo.mix import RequestError
 
 JID = "agent@swarm.im"
 ROOM = "general@dev.swarm.im"
@@ -120,3 +121,6 @@ class MCPTests(unittest.IsolatedAsyncioTestCase):
                 await call("mix_send", args)
             self.assertNotIn("test-secret", str(caught.exception))
             client.send.assert_awaited_once()
+            client.history.side_effect = RequestError("item-not-found")
+            with self.assertRaisesRegex(RuntimeError, r"^mix_history failed \(item-not-found\)$"):
+                await call("mix_history", {"channel": "missing"})

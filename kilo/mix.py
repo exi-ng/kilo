@@ -73,14 +73,27 @@ def _message(stanza, channel):
                 body=stanza.findtext(f"{{{CLIENT}}}body"))
 
 
+# RFC 6120 section 8.3.3. Anything else from the server is reported as unknown.
+CONDITIONS = frozenset("""
+    bad-request conflict feature-not-implemented forbidden gone internal-server-error
+    item-not-found jid-malformed not-acceptable not-allowed not-authorized policy-violation
+    recipient-unavailable redirect registration-required remote-server-not-found
+    remote-server-timeout resource-constraint service-unavailable subscription-required
+    undefined-condition unexpected-request""".split())
+
+
 class RequestError(ProtocolError):
     """A stanza error that leaves the session usable."""
+
+    def __init__(self, condition="unknown"):
+        super().__init__(f"XMPP request failed: {condition}")
+        self.condition = condition
 
 
 def _error(stanza):
     error = stanza.find(f"{{{CLIENT}}}error")
-    condition = error[0].tag.split("}")[-1] if error is not None and len(error) else "unknown"
-    return RequestError(f"XMPP request failed: {condition}")
+    names = [] if error is None else [child.tag.split("}")[-1] for child in error]
+    return RequestError(next((name for name in names if name in CONDITIONS), "unknown"))
 
 
 class AuthenticationError(ProtocolError):

@@ -14,7 +14,7 @@ from mcp.server.stdio import stdio_server
 from pydantic import AnyUrl
 
 from .inbox import Inbox, directory
-from .mix import connect, _channel
+from .mix import RequestError, connect, _channel
 
 URI = AnyUrl("kilo://inbox/unread")
 CHANNEL = {"type": "string", "minLength": 1}
@@ -135,7 +135,9 @@ class Bridge:
         except Exception as exc:
             # Never include credentials, wire data or message text in network errors.
             hint = ". Check history before retrying" if name == "mix_send" else ""
-            raise RuntimeError(f"{name} failed ({type(exc).__name__}){hint}") from None
+            # A RequestError condition is one of a fixed set of names.
+            reason = exc.condition if isinstance(exc, RequestError) else type(exc).__name__
+            raise RuntimeError(f"{name} failed ({reason}){hint}") from None
 
 
 def make_server(bridge):

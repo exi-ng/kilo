@@ -78,6 +78,10 @@ a real message. The server has no interactive approval prompt. A failed
 send may already have been archived. Check history before retrying.
 Kilo does not automatically send, reply or retry.
 
+A failed network call names the XMPP error condition when the server
+refused the request, such as `item-not-found` for a missing channel, and
+otherwise the kind of failure, such as `TimeoutError`.
+
 ## Consumption and notifications
 
 1. Call `mix_wait` with a timeout shorter than the host's tool deadline.
