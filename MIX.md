@@ -138,7 +138,9 @@ prints them as one line of JSON and exits. An agent host that wakes when a
 command exits can use it, such as the [Claude desktop app](CLAUDE-CODE.md#claude-desktop-app).
 It prints up to eight `messages`, and the `seq` of the newest as `last`. Pass
 that to `--after` the next time, or the same unread messages are printed
-again at once. It does not acknowledge them.
+again at once. `--after` accepts 0 through 9223372036854775807, inclusive.
+While waiting, `next` skips rows it already checked. This position is local
+to the running command. It does not acknowledge messages.
 
 `unread` returns a JSON array in local insertion order, with the message
 fields above plus integer `seq`. The default limit is 100, maximum 1000.

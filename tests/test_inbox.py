@@ -17,7 +17,7 @@ try:
 except ModuleNotFoundError:
     raise unittest.SkipTest("requires Unix and aiohttp")
 
-from kilo.inbox import Inbox, consume, directory, receive, run_session
+from kilo.inbox import Inbox, consume, directory, receive, run_session, sender, wait_next
 from kilo.mix import AuthenticationError, ProtocolError, RequestError
 
 ROOM = "general@dev.swarm.im"
@@ -85,6 +85,29 @@ class InboxTests(unittest.IsolatedAsyncioTestCase):
                 code, out, error = await self.next("--allow", peer)
             self.assertEqual((code, error), (0, ""))
             self.assertEqual([m["seq"] for m in json.loads(out)["messages"]], [1, 5])
+
+    async def test_next_scans_excluded_rows_once(self):
+        peer = "peer@swarm.im"
+        self.inbox.store([dict(message("old"), jid="other@swarm.im")])
+        arrivals = iter([[], [dict(message("ignored"), jid="other@swarm.im")],
+                         [dict(message("new"), jid=peer)]])
+
+        async def poll(_):
+            self.inbox.store(next(arrivals))
+
+        with patch("kilo.inbox.asyncio.sleep", poll), patch("kilo.inbox.sender", wraps=sender) as seen:
+            result = await wait_next(self.path, self.inbox, ROOM, {peer}, 0)
+        self.assertEqual([c.args[0]["id"] for c in seen.call_args_list], ["old", "ignored", "new"])
+        self.assertEqual(result["last"], 3)
+        self.assertEqual(len(self.inbox.unread()), 3)
+
+    async def test_next_rejects_invalid_cursor(self):
+        for value in (-1, 2**63, -2**63 - 1):
+            with self.subTest(value=value):
+                code, out, error = await self.next("--allow", "peer@swarm.im", "--after", str(value))
+                self.assertEqual((code, out), (2, b""))
+                self.assertIn("--after", error)
+                self.assertNotIn("Traceback", error)
 
     async def test_next_needs_a_sender(self):
         for args in [], ["--allow", "agent@swarm.im"], ["--allow", "\u212aeer@swarm.im"]:
