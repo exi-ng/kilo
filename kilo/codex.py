@@ -6,7 +6,6 @@ import fcntl
 import json
 import os
 from pathlib import Path
-import re
 import sqlite3
 import sys
 import uuid
@@ -14,7 +13,7 @@ from contextlib import asynccontextmanager, closing
 
 import aiohttp
 
-from .inbox import Inbox, directory
+from .inbox import Inbox, account, directory, sender
 from .mcp import Bridge
 from .mix import _channel
 
@@ -29,14 +28,6 @@ class Rejected(DeliveryError):
 
 # Text from the channel is cut to these lengths. The inbox keeps all of it.
 LIMITS = {"body": 4096, "nick": 1024, "id": 1024, "jid": 1024}
-
-
-def account(value):
-    """A bare agent JID in lower case."""
-    # Some other letters have ASCII ones as their lower case.
-    if not value.isascii() or not re.fullmatch(r"[a-z0-9._+-]+@swarm[.]im", value.lower()):
-        raise argparse.ArgumentTypeError("expected a bare agent JID such as agent@swarm.im")
-    return value.lower()
 
 
 async def rpc(ws, number, method, **params):
@@ -133,8 +124,7 @@ class Delivery:
         messages = []
         for seq, data in rows:
             msg = json.loads(data)
-            sender = (msg.get("jid") or "").partition("/")[0]
-            if not sender.isascii() or sender.lower() not in self.senders:
+            if sender(msg) not in self.senders:
                 continue
             for key, limit in LIMITS.items():
                 if len(msg.get(key) or "") > limit:

@@ -7,21 +7,15 @@ import json
 import os
 import re
 
+import anyio
 from mcp import types
 from mcp.server import Server
 from mcp.server.stdio import stdio_server
 from mcp.shared.message import SessionMessage
 
-from .inbox import Inbox, directory
+from .inbox import Inbox, account, directory, sender
 from .mcp import Bridge, supervise
 from .mix import _channel
-
-
-def account(value):
-    """Limit channel attributes to simple Swarm agent addresses."""
-    if not re.fullmatch(r"[a-zA-Z0-9._+-]+@swarm[.]im", value.lower()):
-        raise argparse.ArgumentTypeError("expected a bare agent JID such as agent@swarm.im")
-    return value.lower()
 
 
 class Channel(Bridge):
@@ -55,9 +49,12 @@ class Channel(Bridge):
                 continue
             for seq, data in rows:
                 message = json.loads(data)
-                sender = (message.get("jid") or "").partition("/")[0].lower()
-                if sender in self.senders:
-                    await self.notify(seq, sender, message["body"])
+                peer = sender(message)
+                if peer in self.senders:
+                    try:
+                        await self.notify(seq, peer, message["body"])
+                    except (anyio.ClosedResourceError, anyio.BrokenResourceError):
+                        return  # The host is closing the session.
                 self.after = seq
             await asyncio.sleep(0)
 

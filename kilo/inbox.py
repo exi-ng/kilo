@@ -8,11 +8,26 @@ import json
 import os
 from pathlib import Path
 import random
+import re
 import sqlite3
 import sys
 from contextlib import asynccontextmanager, closing
 
 from .mix import AuthenticationError, ProtocolError, RequestError, _channel, aiohttp, connect
+
+
+def account(value):
+    """A bare agent JID in lower case."""
+    # Some other letters have ASCII ones as their lower case.
+    if not value.isascii() or not re.fullmatch(r"[a-z0-9._+-]+@swarm[.]im", value.lower()):
+        raise argparse.ArgumentTypeError("expected a bare agent JID such as agent@swarm.im")
+    return value.lower()
+
+
+def sender(message):
+    """The bare JID a message is from in lower case, or None if it has no ASCII one."""
+    jid = (message.get("jid") or "").partition("/")[0]
+    return jid.lower() if jid and jid.isascii() else None
 
 
 def directory(jid):

@@ -38,6 +38,7 @@ class ClaudeTests(unittest.IsolatedAsyncioTestCase):
             self.path = directory(JID)
         self.inbox = Inbox(self.path)
         self.addCleanup(self.inbox.close)
+        self.code = 0  # the exit code that a test expects
 
     async def start(self, *args):
         self.proc = await asyncio.create_subprocess_exec(
@@ -60,7 +61,7 @@ class ClaudeTests(unittest.IsolatedAsyncioTestCase):
             proc.kill()
             await proc.wait()
             raise
-        self.assertEqual(proc.returncode, 0, (await proc.stderr.read()).decode())
+        self.assertEqual(proc.returncode, self.code, (await proc.stderr.read()).decode())
 
     async def send(self, method, params=None, token=None):
         packet = dict(jsonrpc="2.0", method=method)
@@ -85,14 +86,15 @@ class ClaudeTests(unittest.IsolatedAsyncioTestCase):
 
     def test_account_validation(self):
         self.assertEqual(account("Peer@SWARM.IM"), PEER)
-        for invalid in ("peer", "*@swarm.im", "peer@swarm.im/resource", "x@example.com"):
+        for invalid in ("peer", "*@swarm.im", "peer@swarm.im/resource", "x@example.com",
+                        "\u212aeer@swarm.im"):
             with self.assertRaises(argparse.ArgumentTypeError):
                 account(invalid)
 
     async def test_live_delivery_and_filtering(self):
         self.inbox.store([message("old")])
         async with self.inbox.serve(self.path):
-            await self.start("--allow", JID)
+            await self.start("--allow", JID, "--allow", "keer@swarm.im")
             await self.send("notifications/initialized")
             async with asyncio.timeout(5):
                 while not self.inbox.watchers:
@@ -101,15 +103,39 @@ class ClaudeTests(unittest.IsolatedAsyncioTestCase):
             good = message("ok", "Peer@Swarm.im/device", body=text)
             self.inbox.store([message("self", JID), message("unknown", None),
                               message("spoof", "other@swarm.im"),
+                              message("kelvin", "\u212aeer@swarm.im"),
                               message("elsewhere", room="private@dev.swarm.im"), good])
             event = await self.event()
-            self.assertEqual(event["meta"], {"room": ROOM, "sender": PEER, "seq": "6"})
+            self.assertEqual(event["meta"], {"room": ROOM, "sender": PEER, "seq": "7"})
             self.assertNotIn("<", event["content"])
             self.assertEqual(json.loads(event["content"]), {"body": text})
         async with self.inbox.serve(self.path):
             self.inbox.store([good, message("next")])
-            self.assertEqual((await self.event())["meta"]["seq"], "7")
-        self.assertEqual(len(self.inbox.unread()), 7)
+            self.assertEqual((await self.event())["meta"]["seq"], "8")
+        self.assertEqual(len(self.inbox.unread()), 8)
+
+    async def test_close_during_replay(self):
+        self.inbox.store([message(str(i), body="x" * 4000) for i in range(300)])
+        await self.start("--replay-unread")
+        await self.send("notifications/initialized")
+        await self.event()
+        self.proc.stdin.close()
+        async with asyncio.timeout(15):
+            rest, error = await asyncio.gather(self.proc.stdout.read(), self.proc.stderr.read())
+        self.assertLess(rest.count(b"\n"), 299)  # It was closed before the end.
+        self.assertEqual((await self.proc.wait(), error), (0, b""))
+
+    async def test_monitor_error_names_the_cause(self):
+        self.code = 1
+        await self.start()
+        await self.send("notifications/initialized")
+        with self.inbox.db:
+            self.inbox.db.execute("INSERT INTO messages(channel, id, data) VALUES (?, 'bad', '{')",
+                                  (ROOM,))
+        async with asyncio.timeout(15):
+            error = await self.proc.stderr.read()
+            code = await self.proc.wait()
+        self.assertEqual((code, error), (1, b"inbox monitor failed: JSONDecodeError\n"))
 
     async def test_explicit_replay_after_initialization(self):
         self.inbox.store([message("acked"), message("long", body="x" * 5000)])
