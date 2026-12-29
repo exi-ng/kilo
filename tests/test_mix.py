@@ -12,7 +12,8 @@ except ModuleNotFoundError:
     raise unittest.SkipTest("install aiohttp for MIX tests")
 
 from kilo import StreamReader, StreamWriter, read_xml, write_xml
-from kilo.mix import BIND, CLIENT, CORE, DISCO, PUBSUB, SASL, SERVICE, _error, _session
+from kilo.mix import (BIND, CLIENT, CORE, DISCO, PUBSUB, SASL, SERVICE, AuthenticationError,
+                      _error, _session)
 from kilo.xmpp import Connection, FRAMING, ProtocolError, STREAMS
 
 ACCOUNT = "agent@swarm.im"
@@ -26,7 +27,7 @@ class Peer:
         self.writer = StreamWriter(self.data.extend)
         self.queue = asyncio.Queue()
         self.seen = []
-        self.fail = False
+        self.failure = None
         self.bound = ACCOUNT + "/kilo-1"
         self.answers = asyncio.Queue()
 
@@ -51,8 +52,10 @@ class Peer:
             self.reply(f'<features xmlns="{STREAMS}">{features}</features>')
         elif tag == "auth":
             assert base64.b64decode(stanza.text) == b"\0agent\0test"
-            result = "failure" if self.fail else "success"
-            self.reply(f'<{result} xmlns="{SASL}"/>')
+            if self.failure:
+                self.reply(f'<failure xmlns="{SASL}"><{self.failure}/></failure>')
+            else:
+                self.reply(f'<success xmlns="{SASL}"/>')
         elif tag == "close":
             self.reply(f'<close xmlns="{FRAMING}"/>')
         elif tag == "message":
@@ -177,12 +180,18 @@ class Agent(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await client.channels(), [ROOM])
 
     async def test_failed_login(self):
-        peer = Peer()
-        peer.fail = True
-        with self.assertRaisesRegex(ProtocolError, "authentication failed"):
-            async with _session(Connection(peer), ACCOUNT, "test", 2):
-                self.fail("accepted failed login")
-        self.assertEqual(peer.seen, ["open", "auth"])
+        for failure, error, text in (
+                ("not-authorized", AuthenticationError, "authentication failed"),
+                ("temporary-auth-failure", ProtocolError, "login service unavailable")):
+            with self.subTest(failure):
+                peer = Peer()
+                peer.failure = failure
+                with self.assertRaisesRegex(ProtocolError, text) as caught:
+                    async with _session(Connection(peer), ACCOUNT, "test", 2):
+                        self.fail("accepted failed login")
+                # The receiver retries unless this is an AuthenticationError.
+                self.assertIs(type(caught.exception), error)
+                self.assertEqual(peer.seen, ["open", "auth"])
 
 class Backpressure(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
