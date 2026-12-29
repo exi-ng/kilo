@@ -75,6 +75,16 @@ class InboxTests(unittest.IsolatedAsyncioTestCase):
                 await writer.wait_closed()
         self.assertFalse(sock.exists())
 
+    async def test_shutdown_disconnects_persistent_watcher(self):
+        async with asyncio.timeout(3):
+            async with self.inbox.serve(self.path):
+                reader, writer = await asyncio.open_unix_connection(self.path / "events.sock")
+                self.addCleanup(writer.close)
+                self.assertEqual(await reader.readline(), b'{"event":"ready"}\n')
+            self.assertEqual(await reader.read(), b"")
+            writer.close()
+            await writer.wait_closed()
+
     async def test_reconnect_recovers_overlap_and_filters_live(self):
         first, second = AsyncMock(), AsyncMock()
         first.history.return_value = [message("1")]

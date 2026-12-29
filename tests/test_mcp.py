@@ -18,7 +18,7 @@ except ModuleNotFoundError:
     raise unittest.SkipTest("requires Unix, aiohttp and the MCP Python SDK")
 
 from kilo.inbox import Inbox, directory
-from kilo.mcp import Bridge, URI
+from kilo.mcp import Bridge, URI, main
 from kilo.mix import RequestError
 
 JID = "agent@swarm.im"
@@ -93,6 +93,55 @@ class MCPTests(unittest.IsolatedAsyncioTestCase):
             for task in tasks:
                 self.assertEqual(await task, [dict(MESSAGE, seq=1)])
         self.assertEqual(await self.bridge.wait(1, 0), self.inbox.unread())
+
+    async def test_receiver_restart_and_external_ack(self):
+        other = Inbox(self.path)
+        self.addCleanup(other.close)
+        updates = asyncio.Queue()
+        self.bridge.subscriber = AsyncMock()
+        self.bridge.subscriber.send_resource_updated.side_effect = updates.put_nowait
+        monitor = asyncio.create_task(self.bridge.monitor())
+        try:
+            async with asyncio.timeout(10):
+                # Start the adapter before the receiver, then restart the receiver.
+                await asyncio.sleep(0)
+                for token in ("first", "second"):
+                    async with other.serve(self.path):
+                        while not other.watchers:
+                            await asyncio.sleep(0.01)
+                        other.store([dict(MESSAGE, id=token)])
+                        self.assertEqual(await updates.get(), URI)
+                        row, = self.inbox.unread()
+                        self.assertEqual(row["id"], token)
+                        # CLI acknowledgements commit without a socket event.
+                        other.ack([row["seq"]])
+                        self.assertEqual(await updates.get(), URI)
+                        self.assertEqual(self.inbox.unread(), [])
+        finally:
+            monitor.cancel()
+            await asyncio.gather(monitor, return_exceptions=True)
+
+    async def test_monitor_failure_stops_stdio_session(self):
+        stopped = asyncio.Event()
+
+        @asynccontextmanager
+        async def streams():
+            yield None, None
+
+        async def run(*args):
+            try:
+                await asyncio.Event().wait()
+            finally:
+                stopped.set()
+
+        with patch("kilo.mcp.stdio_server", streams), patch("kilo.mcp.Server.run", run), \
+                patch.object(Bridge, "monitor", side_effect=RuntimeError("monitor failed")):
+            async with asyncio.timeout(2):
+                with self.assertRaises(ExceptionGroup) as caught:
+                    await main()
+        self.assertTrue(stopped.is_set())
+        self.assertIsInstance(caught.exception.exceptions[0], RuntimeError)
+        self.assertEqual(str(caught.exception.exceptions[0]), "monitor failed")
 
     async def test_network_tools(self):
         client = AsyncMock()

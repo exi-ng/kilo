@@ -101,7 +101,10 @@ after restarting the stdio server.
 
 The adapter listens on the receiver's Unix socket and checks SQLite for
 changes once a second to catch external acknowledgements and receiver
-restarts. With the receiver stopped, only previously stored messages are
+restarts. Start the receiver and adapter in either order. The adapter reconnects
+to a restarted receiver automatically. If the inbox monitor itself fails, the
+stdio server exits so the host can restart it and renew its subscriptions.
+With the receiver stopped, only previously stored messages are
 available. An empty wait does not prove a healthy Swarm connection. See
 [MIX recovery limits](MIX.md#recovery-and-storage) for gaps after outages.
 Waking an idle agent still depends on host support. This adapter does not

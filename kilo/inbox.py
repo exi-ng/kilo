@@ -69,9 +69,13 @@ class Inbox:
             self.db.executemany("UPDATE messages SET unread=0 WHERE seq=?",
                                 [(n,) for n in numbers])
 
-    async def _watch(self, reader, writer):
+    def _connected(self, reader, writer):
+        # Register synchronously so shutdown sees even a newly accepted client.
         event = asyncio.Event()
         self.watchers[event] = writer
+        return self._watch(reader, writer, event)
+
+    async def _watch(self, reader, writer, event):
         disconnected = asyncio.create_task(reader.read(1))
         disconnected.add_done_callback(lambda _: event.set())
         try:
@@ -101,14 +105,17 @@ class Inbox:
                 raise RuntimeError("receiver already running for this account") from None
             sock = path / "events.sock"
             sock.unlink(missing_ok=True)
-            server = await asyncio.start_unix_server(self._watch, path=sock)
+            server = await asyncio.start_unix_server(self._connected, path=sock)
             try:
-                async with server:
-                    yield
+                yield
             finally:
+                # wait_closed() can wait for active clients, including an MCP
+                # monitor that stays connected until we close its socket.
+                server.close()
                 for writer in self.watchers.values():
                     writer.close()
                 sock.unlink(missing_ok=True)
+                await server.wait_closed()
 
 
 async def consume(client, channels, inbox):

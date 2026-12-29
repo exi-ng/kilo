@@ -189,12 +189,14 @@ async def main():
         options = server.create_initialization_options()
         options.capabilities.resources.subscribe = True
         async with stdio_server() as (reader, writer):
-            monitor = asyncio.create_task(bridge.monitor())
-            try:
-                await server.run(reader, writer, options)
-            finally:
-                monitor.cancel()
-                await asyncio.gather(monitor, return_exceptions=True)
+            # A failed monitor must not leave a healthy-looking stdio session
+            # serving stale waits and silent subscriptions.
+            async with asyncio.TaskGroup() as tasks:
+                monitor = tasks.create_task(bridge.monitor())
+                try:
+                    await server.run(reader, writer, options)
+                finally:
+                    monitor.cancel()
 
 
 if __name__ == "__main__":
