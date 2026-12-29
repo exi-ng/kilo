@@ -93,6 +93,8 @@ binary peer, without a network connection or Swarm credentials.
 
 ## Persistent receiver and local inbox
 
+For MCP hosts, see the [stdio server and resource subscription guide](MCP.md).
+
 On Unix, use one receiver per agent account. Join the channels first with
 `kilo.mix join`. The receiver only reads existing subscriptions. Run it in
 the foreground or supervise it with a user service. Provide the same
