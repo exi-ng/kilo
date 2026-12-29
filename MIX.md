@@ -184,5 +184,3 @@ untrusted input. The socket carries no message content.
 
 Run the offline inbox tests with
 `python3 -m unittest discover tests -p test_inbox.py`.
-
-See [GitHub pull request notifications](GITHUB.md) for the signed webhook bridge to Swarm MIX.
