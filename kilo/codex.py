@@ -56,13 +56,17 @@ async def rpc(ws, number, method, **params):
                 if "id" in message:
                     raise DeliveryError("Unexpected Codex request")
                 continue  # Notifications can arrive before the response.
-            if message.get("id") == number and "error" in message:
-                error = message["error"]
-                if isinstance(error, dict):
-                    error = f"{error.get('message')} ({error.get('code')})"
-                raise Rejected(f"Codex rejected {method}: {str(error)[:500]!r}")
-            if message.get("id") != number or "result" not in message:
+            if (type(message.get("id")) is not int or message["id"] != number
+                    or ("error" in message) == ("result" in message)):
                 raise DeliveryError(f"Unexpected Codex reply to {method}")
+            if "error" in message:
+                error = message["error"]
+                # Only a definite refusal permits resubmitting a paid turn.
+                if (not isinstance(error, dict) or type(error.get("code")) is not int
+                        or not isinstance(error.get("message"), str)):
+                    raise DeliveryError(f"Malformed Codex error for {method}")
+                reason = f"{error['message'][:500]} ({error['code']})"
+                raise Rejected(f"Codex rejected {method}: {reason!r}")
             return message["result"]
 
 
@@ -155,7 +159,8 @@ class Delivery:
                                toolOutput={"name": "kilo_mix_unread", "output": output,
                                            "retain": True})
             turn = result["turn"]
-            if not turn["id"] or turn["status"] not in ("inProgress", "completed"):
+            if (not isinstance(turn["id"], str) or not turn["id"].strip()
+                    or turn["status"] not in ("inProgress", "completed")):
                 raise DeliveryError("Turn was not accepted")
         except Rejected:
             # No turn started. The batch can go again once the cause is fixed.

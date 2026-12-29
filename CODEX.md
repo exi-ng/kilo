@@ -102,10 +102,12 @@ of an installed CLI. The CLI and the running daemon may differ.
   `mix_ack` or `kilo.inbox ack` after processing. Deleting inbox state also
   deletes the delivery record and can cause repeat turns.
 
-If Codex answers a submission with an error, no turn started. The watcher
-prints the reason and exits, and the next run submits the batch again.
+If Codex returns a matching error with an integer code, a string message
+and no result, the watcher prints the refusal and exits. The next run can
+submit the batch again.
 
-If the process stops during submission or loses the response, it leaves a
+If the process stops during submission or the response is missing or
+malformed (including conflicting error and result fields), Kilo leaves a
 pending sequence and refuses to submit again. Inspect the target thread
 and compare the reported sequence with its tool output. Run **one** of
 these commands, then start the watcher again.

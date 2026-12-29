@@ -207,14 +207,24 @@ class CodexTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_unexpected_turn_reply_stays_uncertain(self):
         self.inbox.store([message("1")])
-        for reply in {"result": {}}, {"result": None}, {}, {"id": 99, "error": {}}:
+        refusal = {"code": -32600, "message": "invalid request"}
+        accepted = {"turn": {"id": "turn-id", "status": "inProgress"}}
+        for reply in (
+            {"result": {}}, {"result": None}, {}, {"id": 99, "error": refusal},
+            {"error": None}, {"error": {}},
+            {"error": {"code": True, "message": "invalid request"}},
+            {"error": {"code": -32600, "message": None}},
+            {"error": refusal, "result": accepted},
+            {"result": {"turn": {"id": 42, "status": "inProgress"}}},
+        ):
             with self.subTest(reply):
                 self.replies["turn/start"] = reply
                 with self.assertRaisesRegex(DeliveryError, "uncertain"):
                     await self.delivery.attempt(self.socket)
+                restarted = Delivery(self.bridge, THREAD, ROOM, [PEER])
                 with self.assertRaisesRegex(DeliveryError, "seq 1"):
-                    self.delivery.batch()
-                self.delivery.resolve("retry")
+                    restarted.batch()
+                restarted.resolve("retry")
 
     async def test_unexpected_thread_reply(self):
         self.inbox.store([message("1")])
