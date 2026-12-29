@@ -10,20 +10,13 @@ from collections import Counter, defaultdict
 from math import gcd, inf
 
 from .bits import BitWriter
-from .datatypes import STRING
+from .datatypes import STRING, BoundedInteger, Enumeration, List
 from .exig import DRAFT_2, Node, grammars, tree_events
 from .names import XSD_TYPES, XSI_NIL, XSI_TYPE
 from .pieces import (Number, Pieces, PieceState, goes_without_saying,
                      tokenize)
 from .tables import SCHEMA, Tables
 
-# SVG attributes that hold numbers, where the spelling does not matter. In
-# any other, a number is taken as one only if it comes back as it was.
-NUMERIC = frozenset("""
-    cx cy d dx dy fx fy gradientTransform height offset opacity
-    patternTransform points r rx ry stroke-width transform viewBox width
-    x x1 x2 y y1 y2
-""".split())
 TEXT = ""  # stands for text among an element's children
 
 
@@ -186,10 +179,9 @@ class _Document:
         an element: ``(element, TEXT)``."""
         if name not in self.value_types:
             values = self.values[name]
-            exact = name[1] == TEXT or name.local not in NUMERIC
             best = STRING
             if self.typed:
-                best = min(candidates(values, exact),
+                best = min(candidates(values),
                            key=lambda t: _cost(self.description(t), t, values))
             self.value_types[name] = self.declare(self.description(best))
         return self.value_types[name]
@@ -198,6 +190,8 @@ class _Document:
         """The number of a simple type, added to the list if it is new."""
         if isinstance(node, int):
             return node
+        if node.tag == "list":
+            node.attributes["itemType"] = str(self.declare(node.attributes["itemType"]))
         for p in (p for state in node for p in state):
             if "type" in p.attributes:
                 p.attributes["type"] = str(self.declare(p.attributes["type"]))
@@ -209,6 +203,14 @@ class _Document:
         """A datatype as EXIG has it: a node, or the number of a built-in."""
         if type is STRING:
             return XSD_TYPES.index("string")
+        if isinstance(type, BoundedInteger):
+            return Node("boundedInteger", {"minInclusive": str(type.low),
+                                           "maxInclusive": str(type.high)})
+        if isinstance(type, List):
+            return Node("list", {"itemType": self.description(type.item)})
+        if isinstance(type, Enumeration):
+            return Node("enumeration", {"base": str(self.description(STRING))},
+                        [Node("value", text=v) for v in type.values])
         if isinstance(type, Number):
             signed = {"signed": "true"} if type.signed else {}
             return Node("number", {"places": str(type.places), **signed})
@@ -226,15 +228,41 @@ class _Document:
         return Node("piece", {"type": self.description(what), **following})
 
 
-def candidates(values, exact):
+def candidates(values):
     """Datatypes that may hold all of `values`."""
     yield STRING
-    token_lists = [tokenize(v, exact) for v in values]
-    if all(len(ts) == 1 and isinstance(ts[0], tuple) for ts in token_lists):
-        yield _number(token_lists)
-    elif any(isinstance(t, tuple) for ts in token_lists for t in ts):
+    # Keep dictionaries small and stable. A learned enum only needs to
+    # cover the observed values, and must preserve their exact spelling.
+    if len(values) >= 2:
+        distinct = set(values)
+        if len(distinct) <= min(64, len(values) // 2):
+            yield Enumeration(sorted(distinct), STRING)
+
+    # A name alone never licenses normalization, even in an SVG document.
+    token_lists = [tokenize(v, exact=True) for v in values]
+    if not any(isinstance(t, tuple) for ts in token_lists for t in ts):
+        return
+    scalar = all(len(ts) == 1 and isinstance(ts[0], tuple) for ts in token_lists)
+    # List.get joins with one ASCII space. Never lose other separators.
+    if scalar or all(ts and len(ts) % 2 and
+                     all(isinstance(t, tuple) for t in ts[::2]) and
+                     all(t == " " for t in ts[1::2]) for ts in token_lists):
+        for item in numeric_types(token_lists):
+            yield item if scalar else List(item)
+    if not scalar:
         for states in machines(token_lists):
-            yield Pieces(states, exact)
+            yield Pieces(states, exact=True)
+
+
+def numeric_types(token_lists):
+    number = _number(token_lists)
+    yield number
+    if number.places == 0:
+        integers = [t[0] for ts in token_lists for t in ts[::2]]
+        low, high = min(integers), max(integers)
+        # EXIG bounds are xs:long. Fixed-width integers allow up to 12 bits.
+        if -(1 << 63) <= low < high < (1 << 63) and high - low < 4096:
+            yield BoundedInteger(low, high)
 
 
 def _number(token_lists):
