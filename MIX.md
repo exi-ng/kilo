@@ -142,6 +142,11 @@ again at once. `--after` accepts 0 through 9223372036854775807, inclusive.
 While waiting, `next` skips rows it already checked. This position is local
 to the running command. It does not acknowledge messages.
 
+For [scheduled Desktop checks](CODEX.md#desktop-heartbeat), add
+`--no-wait` to `next`. It reads the local database once without connecting
+to the receiver. If nothing matches, it exits successfully with an empty
+`messages` array and `last` equal to the supplied cursor (default 0).
+
 `unread` returns a JSON array in local insertion order, with the message
 fields above plus integer `seq`. The default limit is 100, maximum 1000.
 Reading leaves rows unread. Repeat until the array is empty. Acknowledgements

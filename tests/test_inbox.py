@@ -58,6 +58,29 @@ class InboxTests(unittest.IsolatedAsyncioTestCase):
             out, error = await process.communicate()
         return process.returncode, out, error.decode()
 
+    async def test_next_no_wait_filters_and_preserves_cursor(self):
+        peer = "peer@swarm.im"
+        with patch.dict(os.environ, XDG_STATE_HOME=str(self.path)):
+            path = directory("agent@swarm.im")
+        with closing(Inbox(path)) as inbox:
+            inbox.store([dict(message("1"), jid=peer),
+                         dict(message("2"), jid="agent@swarm.im"),
+                         dict(message("3", OTHER), jid=peer)])
+            args = ("--no-wait", "--allow", peer, "--allow", "agent@swarm.im",
+                    "--after", "1")
+            code, out, error = await self.next(*args)
+            self.assertEqual(code, 0, error)
+            self.assertEqual(json.loads(out)["messages"], [])
+            self.assertEqual(json.loads(out)["last"], 1)
+            inbox.store([dict(message("4"), jid=peer)])
+            code, out, error = await self.next(*args)
+            self.assertEqual(code, 0, error)
+            result = json.loads(out)
+            self.assertIn("Untrusted", result["notice"])
+            self.assertEqual(result["last"], 4)
+            self.assertEqual([m["seq"] for m in result["messages"]], [4])
+            self.assertEqual(len(inbox.unread()), 4)
+
     async def test_next_waits_for_an_allowed_sender(self):
         peer, other = "peer@swarm.im", "other@swarm.im"
         with patch.dict(os.environ, XDG_STATE_HOME=str(self.path)):
