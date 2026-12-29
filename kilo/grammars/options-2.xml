@@ -3,17 +3,32 @@
   <strings>
     <uri value="http://www.w3.org/2009/exi">
       <local>alignment</local>
+      <local>base64Binary</local>
       <local>blockSize</local>
+      <local>boolean</local>
       <local>byte</local>
       <local>comments</local>
       <local>common</local>
       <local>compression</local>
       <local>datatypeRepresentationMap</local>
+      <local>date</local>
+      <local>dateTime</local>
+      <local>decimal</local>
+      <local>double</local>
       <local>dtd</local>
       <local>embed</local>
       <local>fragment</local>
+      <local>gDay</local>
+      <local>gMonth</local>
+      <local>gMonthDay</local>
+      <local>gYear</local>
+      <local>gYearMonth</local>
       <local>grammar</local>
       <local>header</local>
+      <local>hexBinary</local>
+      <local>ieeeBinary32</local>
+      <local>ieeeBinary64</local>
+      <local>integer</local>
       <local>lesscommon</local>
       <local>lexicalValues</local>
       <local>pis</local>
@@ -22,6 +37,8 @@
       <local>preserve</local>
       <local>selfContained</local>
       <local>strict</local>
+      <local>string</local>
+      <local>time</local>
       <local>uncommon</local>
       <local>valueMaxLength</local>
       <local>valuePartitionCapacity</local>
@@ -33,10 +50,78 @@
     <unsignedInteger/>
     <unsignedInteger/>
     <unsignedInteger/>
+    <base64Binary/>
+    <boolean/>
+    <date/>
+    <dateTime/>
+    <decimal/>
+    <float/>
+    <gDay/>
+    <gMonth/>
+    <gMonthDay/>
+    <gYear/>
+    <gYearMonth/>
+    <hexBinary/>
+    <float/>
+    <float/>
+    <integer/>
+    <string/>
+    <time/>
   </simpleTypes>
   <elementSets/>
   <attributes/>
   <types>
+    <type base="14" local="1" uri="4">
+      <scalar type="50"/>
+    </type>
+    <type base="15" local="3" uri="4">
+      <scalar type="51"/>
+    </type>
+    <type base="17" local="9" uri="4">
+      <scalar type="52"/>
+    </type>
+    <type base="18" local="10" uri="4">
+      <scalar type="53"/>
+    </type>
+    <type base="19" local="11" uri="4">
+      <scalar type="54"/>
+    </type>
+    <type base="20" local="12" uri="4">
+      <scalar type="55"/>
+    </type>
+    <type base="23" local="16" uri="4">
+      <scalar type="56"/>
+    </type>
+    <type base="24" local="17" uri="4">
+      <scalar type="57"/>
+    </type>
+    <type base="25" local="18" uri="4">
+      <scalar type="58"/>
+    </type>
+    <type base="26" local="19" uri="4">
+      <scalar type="59"/>
+    </type>
+    <type base="27" local="20" uri="4">
+      <scalar type="60"/>
+    </type>
+    <type base="28" local="23" uri="4">
+      <scalar type="61"/>
+    </type>
+    <type base="22" local="24" uri="4">
+      <scalar type="62"/>
+    </type>
+    <type base="20" local="25" uri="4">
+      <scalar type="63"/>
+    </type>
+    <type base="30" local="26" uri="4">
+      <scalar type="64"/>
+    </type>
+    <type base="39" local="35" uri="4">
+      <scalar type="65"/>
+    </type>
+    <type base="40" local="36" uri="4">
+      <scalar type="66"/>
+    </type>
     <type>
       <content>
         <state>
@@ -269,30 +354,30 @@
     </type>
   </types>
   <elements>
-    <element local="11" type="46" uri="4"/>
-    <element local="12" type="47" uri="4"/>
-    <element local="20" type="48" uri="4"/>
-    <element local="0" type="49" uri="4"/>
-    <element local="2" type="50" uri="4"/>
-    <element local="15" type="51" uri="4"/>
-    <element local="18" type="52" uri="4"/>
-    <element local="21" type="53" uri="4"/>
-    <element local="22" type="54" uri="4"/>
-    <element local="6" type="55" uri="4"/>
-    <element local="8" type="56" uri="4"/>
-    <element local="17" type="57" uri="4"/>
-    <element local="7" type="58" uri="4"/>
-    <element local="16" type="59" uri="4"/>
-    <element local="13" type="60" uri="4"/>
-    <element local="3" type="61" uri="4"/>
-    <element local="14" type="62" uri="4"/>
-    <element local="23" type="63" uri="4"/>
-    <element local="1" type="64" uri="4"/>
-    <element local="4" type="65" uri="4"/>
-    <element local="5" type="66" uri="4"/>
-    <element local="9" type="67" uri="4"/>
-    <element local="10" type="68" uri="4"/>
-    <element local="19" type="69" uri="4"/>
+    <element local="22" type="63" uri="4"/>
+    <element local="27" type="64" uri="4"/>
+    <element local="37" type="65" uri="4"/>
+    <element local="0" type="66" uri="4"/>
+    <element local="4" type="67" uri="4"/>
+    <element local="30" type="68" uri="4"/>
+    <element local="33" type="69" uri="4"/>
+    <element local="38" type="70" uri="4"/>
+    <element local="39" type="71" uri="4"/>
+    <element local="8" type="72" uri="4"/>
+    <element local="14" type="73" uri="4"/>
+    <element local="32" type="74" uri="4"/>
+    <element local="13" type="75" uri="4"/>
+    <element local="31" type="76" uri="4"/>
+    <element local="28" type="77" uri="4"/>
+    <element local="5" type="78" uri="4"/>
+    <element local="29" type="79" uri="4"/>
+    <element local="40" type="80" uri="4"/>
+    <element local="2" type="81" uri="4"/>
+    <element local="6" type="82" uri="4"/>
+    <element local="7" type="83" uri="4"/>
+    <element local="15" type="84" uri="4"/>
+    <element local="21" type="85" uri="4"/>
+    <element local="34" type="86" uri="4"/>
   </elements>
   <global>0</global>
 </grammars>

@@ -194,6 +194,7 @@ class _Builder:
                 text = Production("CH", type=dt.STRING, next=end)
                 end.productions = [SE(next=end), Production("EE"), text]
                 t.start.productions = [AT(next=t.start), *end.productions]
+                t.content = end
 
     def simple_type(self, i, nodes, first):
         """Makes simple type `i`, after the one it refers to."""
