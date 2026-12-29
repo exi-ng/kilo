@@ -60,4 +60,23 @@
       <xs:element name="strict" minOccurs="0"><xs:complexType/></xs:element>
     </xs:sequence></xs:complexType>
   </xs:element>
+  <!-- Datatype names for datatype representation maps. Kilo does not support the maps,
+       but the names have numbers in the string table. -->
+  <xs:simpleType name="base64Binary"><xs:restriction base="xs:base64Binary"/></xs:simpleType>
+  <xs:simpleType name="hexBinary"><xs:restriction base="xs:hexBinary"/></xs:simpleType>
+  <xs:simpleType name="boolean"><xs:restriction base="xs:boolean"/></xs:simpleType>
+  <xs:simpleType name="decimal"><xs:restriction base="xs:decimal"/></xs:simpleType>
+  <xs:simpleType name="double"><xs:restriction base="xs:double"/></xs:simpleType>
+  <xs:simpleType name="integer"><xs:restriction base="xs:integer"/></xs:simpleType>
+  <xs:simpleType name="string"><xs:restriction base="xs:string"/></xs:simpleType>
+  <xs:simpleType name="dateTime"><xs:restriction base="xs:dateTime"/></xs:simpleType>
+  <xs:simpleType name="date"><xs:restriction base="xs:date"/></xs:simpleType>
+  <xs:simpleType name="time"><xs:restriction base="xs:time"/></xs:simpleType>
+  <xs:simpleType name="gYearMonth"><xs:restriction base="xs:gYearMonth"/></xs:simpleType>
+  <xs:simpleType name="gMonthDay"><xs:restriction base="xs:gMonthDay"/></xs:simpleType>
+  <xs:simpleType name="gYear"><xs:restriction base="xs:gYear"/></xs:simpleType>
+  <xs:simpleType name="gMonth"><xs:restriction base="xs:gMonth"/></xs:simpleType>
+  <xs:simpleType name="gDay"><xs:restriction base="xs:gDay"/></xs:simpleType>
+  <xs:simpleType name="ieeeBinary32"><xs:restriction base="xs:float"/></xs:simpleType>
+  <xs:simpleType name="ieeeBinary64"><xs:restriction base="xs:double"/></xs:simpleType>
 </xs:schema>

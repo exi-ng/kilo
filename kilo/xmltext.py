@@ -219,8 +219,12 @@ class _Reader:
                 raise ValueError("undeclared attribute prefix")
             value = value.translate(self.controls)
             if name == XSI_TYPE:
-                p, _, local = value.strip(SPACE).rpartition(":")
-                value = QValue(QName(self.scopes[-1].get(p, ""), local), p)
+                text = value.strip(SPACE)
+                p, _, local = text.rpartition(":")
+                uri = self.scopes[-1].get(p)
+                # With an undeclared prefix, all of it is the local name (§8.4.3).
+                value = QValue(QName("", text), "") if uri is None else \
+                    QValue(QName(uri, local), p)
             self.add("AT", name, value, prefix)
 
     def end(self, tag):

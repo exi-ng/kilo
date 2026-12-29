@@ -5,7 +5,7 @@ from dataclasses import replace
 
 from .bits import width
 from .exig import for_xsd11
-from .datatypes import NAME, STRING, String
+from .datatypes import BOOLEAN, NAME, STRING, String
 from .grammar import (BuiltinElement, Place, Production, SE, document, document_end,
                       fragment, walk)
 from .names import SPACE, XSI_NIL, XSI_TYPE, Event, QName, QValue
@@ -112,7 +112,8 @@ class State:
             if self.frames[-1].place is None:
                 type = NAME if name == XSI_TYPE else STRING
             else:
-                type = self.grammars.attributes.get(name, STRING)
+                type = BOOLEAN if name == XSI_NIL else \
+                    self.grammars.attributes.get(name, STRING)
         if self.options.lexical_values:
             return String(type.charset)
         return type
