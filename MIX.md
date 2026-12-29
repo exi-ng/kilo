@@ -165,7 +165,8 @@ untrusted input. The socket carries no message content.
   every 10 seconds, including during recovery and active chat. If the server
   fails to reply by the next interval, the receiver reconnects.
   Disconnects trigger exponential backoff with jitter up to 60 seconds.
-  Authentication rejection stops the receiver.
+  Rejected credentials stop the receiver. It keeps retrying while the login
+  service is unavailable (`temporary-auth-failure`).
 - State lives under `$XDG_STATE_HOME/kilo/<account-key>/` (default
   `~/.local/state/kilo/<account-key>/`). The key is the first 24 hex digits
   of SHA-256 of the lowercase bare JID encoded as UTF-8. Use a short local

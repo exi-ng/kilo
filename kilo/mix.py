@@ -258,7 +258,10 @@ async def _session(conn, jid, password, timeout, resource="kilo"):
             raise ProtocolError("PLAIN unavailable")
         data = base64.b64encode(f"\0{user}\0{password}".encode()).decode()
         await conn.send(f'<auth xmlns="{SASL}" mechanism="PLAIN">{data}</auth>')
-        if _xml(await conn.receive()).tag != f"{{{SASL}}}success":
+        reply = _xml(await conn.receive())
+        if reply.find(f"{{{SASL}}}temporary-auth-failure") is not None:
+            raise ProtocolError("login service unavailable")
+        if reply.tag != f"{{{SASL}}}success":
             raise AuthenticationError("authentication failed")
         _, features = await conn.open(domain)
         if _xml(features).find(f"{{{BIND}}}bind") is None:
