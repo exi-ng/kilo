@@ -58,6 +58,30 @@ class InboxTests(unittest.IsolatedAsyncioTestCase):
             out, error = await process.communicate()
         return process.returncode, out, error.decode()
 
+    async def test_missing_account_does_not_create_inbox(self):
+        code, out, error = await self.next("--no-wait", "--allow", "peer@swarm.im",
+                                           jid="typo@swarm.im")
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(out)["messages"], [])
+        self.assertIn("No local inbox", error)
+        self.assertFalse((self.path / "kilo").exists())
+
+    async def test_no_wait_receiver_probe(self):
+        peer = "peer@swarm.im"
+        self.inbox.store([dict(message("1"), jid=peer)])
+        for failure, warning in ((ConnectionRefusedError, "receiver is not running"),
+                                 (PermissionError, "Could not verify receiver health"),
+                                 (TimeoutError, "Could not verify receiver health")):
+            with self.subTest(failure=failure), patch(
+                    "asyncio.open_unix_connection", side_effect=failure), patch("sys.stderr") as err:
+                batch = await wait_next(self.path, self.inbox, ROOM, {peer}, 0, no_wait=True)
+                self.assertIn(warning, str(err.write.call_args_list))
+                self.assertEqual(batch["last"], 1)
+        async with self.inbox.serve(self.path):
+            with patch("sys.stderr") as err:
+                await wait_next(self.path, self.inbox, ROOM, {peer}, 0, no_wait=True)
+                err.write.assert_not_called()
+
     async def test_next_no_wait_filters_and_preserves_cursor(self):
         peer = "peer@swarm.im"
         with patch.dict(os.environ, XDG_STATE_HOME=str(self.path)):
@@ -72,6 +96,7 @@ class InboxTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(code, 0, error)
             self.assertEqual(json.loads(out)["messages"], [])
             self.assertEqual(json.loads(out)["last"], 1)
+            self.assertIn("receiver is not running", error)
             inbox.store([dict(message("4"), jid=peer)])
             code, out, error = await self.next(*args)
             self.assertEqual(code, 0, error)

@@ -34,11 +34,12 @@ def sender(message):
 LIMITS = {"body": 4096, "nick": 1024, "id": 1024, "jid": 1024}
 
 
-def directory(jid):
+def directory(jid, *, create=True):
     root = Path(os.getenv("XDG_STATE_HOME") or Path.home() / ".local/state")
     key = hashlib.sha256(jid.lower().encode()).hexdigest()[:24]
     path = root / "kilo" / key
-    path.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if create:
+        path.mkdir(mode=0o700, parents=True, exist_ok=True)
     if path.is_symlink() or path.stat().st_uid != os.getuid() or path.stat().st_mode & 0o077:
         raise PermissionError(f"expected a private directory owned by this user: {path}")
     return path
@@ -239,13 +240,16 @@ async def watch(path):
 
 async def wait_next(path, inbox, channel, senders, after, *, no_wait=False):
     """Return one filtered batch, waiting for a match by default."""
+    try:
+        async with asyncio.timeout(0.5):
+            _, writer = await asyncio.open_unix_connection(path / "events.sock")
+            writer.close()
+    except (FileNotFoundError, ConnectionRefusedError):
+        print("The receiver is not running, so no new messages can arrive", file=sys.stderr)
+    except OSError as exc:
+        print(f"Could not verify receiver health ({type(exc).__name__})", file=sys.stderr)
     if no_wait:
         return batch_result(inbox.batch(channel, senders, after), after)
-    try:
-        _, writer = await asyncio.open_unix_connection(path / "events.sock")
-        writer.close()
-    except OSError:
-        print("The receiver is not running, so no new messages can arrive", file=sys.stderr)
     while True:
         # Read the high-water mark before scanning. A concurrent insert must
         # remain eligible on the next poll if this scan finds no match.
@@ -266,7 +270,17 @@ def batch_result(messages, after):
 
 
 async def run(args):
-    path = directory(args.jid)
+    if args.command == "next" and args.no_wait:
+        try:
+            path = directory(args.jid, create=False)
+            (path / "inbox.sqlite3").stat()
+        except FileNotFoundError:
+            print(f"No local inbox for {args.jid}. Check --jid and start the receiver.",
+                  file=sys.stderr)
+            print(json.dumps(batch_result([], args.after)))
+            return
+    else:
+        path = directory(args.jid)
     if args.command == "watch":
         return await watch(path)
     with closing(Inbox(path)) as inbox:
