@@ -70,7 +70,7 @@ class Inbox:
                                 [(n,) for n in numbers])
 
     def _connected(self, reader, writer):
-        # Register synchronously so shutdown sees even a newly accepted client.
+        # Register synchronously so shutdown sees a client as soon as it connects.
         event = asyncio.Event()
         self.watchers[event] = writer
         return self._watch(reader, writer, event)
@@ -112,8 +112,11 @@ class Inbox:
                 # wait_closed() can wait for active clients, including an MCP
                 # monitor that stays connected until we close its socket.
                 server.close()
+                # A client accepted in this loop turn registers in the next one.
+                await asyncio.sleep(0)
+                # close() would wait to flush to a watcher that stopped reading.
                 for writer in self.watchers.values():
-                    writer.close()
+                    writer.transport.abort()
                 sock.unlink(missing_ok=True)
                 await server.wait_closed()
 

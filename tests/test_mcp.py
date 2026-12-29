@@ -6,6 +6,7 @@ import os
 import sys
 import tempfile
 import unittest
+from asyncio.subprocess import PIPE
 from contextlib import asynccontextmanager
 from unittest.mock import AsyncMock, patch
 
@@ -18,7 +19,7 @@ except ModuleNotFoundError:
     raise unittest.SkipTest("requires Unix, aiohttp and the MCP Python SDK")
 
 from kilo.inbox import Inbox, directory
-from kilo.mcp import Bridge, URI, main
+from kilo.mcp import Bridge, URI
 from kilo.mix import RequestError
 
 JID = "agent@swarm.im"
@@ -122,26 +123,23 @@ class MCPTests(unittest.IsolatedAsyncioTestCase):
             await asyncio.gather(monitor, return_exceptions=True)
 
     async def test_monitor_failure_stops_stdio_session(self):
-        stopped = asyncio.Event()
-
-        @asynccontextmanager
-        async def streams():
-            yield None, None
-
-        async def run(*args):
-            try:
-                await asyncio.Event().wait()
-            finally:
-                stopped.set()
-
-        with patch("kilo.mcp.stdio_server", streams), patch("kilo.mcp.Server.run", run), \
-                patch.object(Bridge, "monitor", side_effect=RuntimeError("monitor failed")):
-            async with asyncio.timeout(2):
-                with self.assertRaises(ExceptionGroup) as caught:
-                    await main()
-        self.assertTrue(stopped.is_set())
-        self.assertIsInstance(caught.exception.exceptions[0], RuntimeError)
-        self.assertEqual(str(caught.exception.exceptions[0]), "monitor failed")
+        # Use a real process with stdin left open, since a blocked read can delay exit.
+        code = ("import asyncio, kilo.mcp as m\n"
+                "async def fail(self): raise RuntimeError('private detail')\n"
+                "m.Bridge.monitor = fail\n"
+                "asyncio.run(m.main())")
+        process = await asyncio.create_subprocess_exec(
+            sys.executable, "-c", code, stdin=PIPE, stdout=PIPE, stderr=PIPE)
+        try:
+            async with asyncio.timeout(20):
+                error = await process.stderr.read()
+                self.assertEqual(await process.wait(), 1)
+            self.assertEqual(error, b"inbox monitor failed: RuntimeError\n")
+        finally:
+            if process.returncode is None:
+                process.kill()
+                await process.wait()
+            process.stdin.close()
 
     async def test_network_tools(self):
         client = AsyncMock()

@@ -178,6 +178,18 @@ def make_server(bridge):
     return server
 
 
+async def supervise(bridge):
+    # A failed monitor must not leave a healthy-looking stdio session
+    # serving stale waits and silent subscriptions.
+    try:
+        await bridge.monitor()
+    except Exception as exc:
+        # Exit directly. The SDK reads stdin in a thread that cancellation cannot
+        # interrupt, so a normal exit would wait for more input from the host.
+        print(f"inbox monitor failed: {type(exc).__name__}", file=sys.stderr, flush=True)
+        os._exit(1)
+
+
 async def main():
     jid = os.getenv("KILO_JID")
     if not jid:
@@ -189,10 +201,8 @@ async def main():
         options = server.create_initialization_options()
         options.capabilities.resources.subscribe = True
         async with stdio_server() as (reader, writer):
-            # A failed monitor must not leave a healthy-looking stdio session
-            # serving stale waits and silent subscriptions.
             async with asyncio.TaskGroup() as tasks:
-                monitor = tasks.create_task(bridge.monitor())
+                monitor = tasks.create_task(supervise(bridge))
                 try:
                     await server.run(reader, writer, options)
                 finally:

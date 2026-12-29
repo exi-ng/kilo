@@ -4,6 +4,7 @@ import asyncio
 from contextlib import asynccontextmanager, closing
 import os
 from pathlib import Path
+import socket
 import tempfile
 import unittest
 from unittest.mock import AsyncMock, patch
@@ -84,6 +85,29 @@ class InboxTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await reader.read(), b"")
             writer.close()
             await writer.wait_closed()
+
+    async def test_shutdown_drops_stalled_watcher(self):
+        with socket.socket(socket.AF_UNIX) as client:
+            async with asyncio.timeout(5):
+                async with self.inbox.serve(self.path):
+                    client.connect(str(self.path / "events.sock"))
+                    while not self.inbox.watchers:
+                        await asyncio.sleep(0)
+                    (event, writer), = self.inbox.watchers.items()
+                    # Never read, so events fill the socket and then our own buffer.
+                    while not writer.transport.get_write_buffer_size():
+                        event.set()
+                        await asyncio.sleep(0)
+
+    async def test_shutdown_during_connect(self):
+        # Shut down at each stage of accepting a client.
+        for turns in range(6):
+            with self.subTest(turns=turns), socket.socket(socket.AF_UNIX) as client:
+                async with asyncio.timeout(3):
+                    async with self.inbox.serve(self.path):
+                        client.connect(str(self.path / "events.sock"))
+                        for _ in range(turns):
+                            await asyncio.sleep(0)
 
     async def test_reconnect_recovers_overlap_and_filters_live(self):
         first, second = AsyncMock(), AsyncMock()
