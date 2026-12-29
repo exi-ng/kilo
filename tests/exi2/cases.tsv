@@ -4,3 +4,4 @@ empty	-	empty.xml	builtin
 reading	strict	reading.xml	reading.grammar.xml
 loose	comments	loose.xml	reading.grammar.xml
 path	strict	path.xml	path.grammar.xml
+union	strict	union.xml	union.grammar.xml

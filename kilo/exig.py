@@ -21,6 +21,7 @@ from .xmltext import read_xml
 
 DRAFT_1 = "urn:exig:draft-1"
 DRAFT_2 = "urn:exig:draft-2"
+UNION_ID = "urn:exig:draft-2:union-1"
 
 # The built-in types others derive from, which xsi:type can replace.
 _CASTABLE = set("""
@@ -92,6 +93,8 @@ def grammars(events):
         if e.kind == "SE":
             if e.name.uri not in (DRAFT_1, DRAFT_2):
                 raise ValueError(f"{e.name.local} is not part of EXIG")
+            if e.name.local == "union" and e.name.uri != DRAFT_2:
+                raise ValueError("union requires EXIG 2")
             e = Event("SE", QName(DRAFT_2, e.name.local))
         if e.kind in ("SE", "AT", "CH", "EE"):
             document.append(e)
@@ -140,6 +143,7 @@ class _Builder:
         nodes = self.part["simpleTypes"].children
         first = len(self.simple)
         self.simple += [None] * len(nodes)
+        self.visiting = set()
         for i in range(first, len(self.simple)):
             self.simple_type(i, nodes, first)
 
@@ -181,6 +185,7 @@ class _Builder:
             attributes={self.name(n): self.simple[n.number("type")]
                         for n in attributes},
             document=events, elements=self.elements,
+            has_union=any(n.tag == "union" for n in nodes),
             requires_xsd11=any(n.tag in dt.XSD11_EXTRA for n in nodes))
 
     def builtin_types(self):
@@ -198,9 +203,19 @@ class _Builder:
 
     def simple_type(self, i, nodes, first):
         """Makes simple type `i`, after the one it refers to."""
+        if i is None or not 0 <= i < len(self.simple):
+            raise ValueError("invalid simple type reference")
+        if i in self.visiting:
+            raise ValueError("cyclic simple type reference")
         if self.simple[i] is not None:
             return
+        self.visiting.add(i)
         node = nodes[i - first]
+        if node.tag == "union":
+            for member in node:
+                if member.tag != "member" or "type" not in member.attributes:
+                    raise ValueError("expected a typed union member")
+                self.simple_type(member.number("type"), nodes, first)
         pieces = [p for state in node for p in state] \
             if node.tag == "pieces" else []
         for n in (node, *pieces):
@@ -208,6 +223,7 @@ class _Builder:
                 if name in n.attributes:
                     self.simple_type(n.number(name), nodes, first)
         self.simple[i] = self.datatype(node)
+        self.visiting.remove(i)
 
     def datatype(self, node):
         match node.tag:
@@ -221,6 +237,8 @@ class _Builder:
             case "boundedInteger":
                 return dt.BoundedInteger(node.number("minInclusive"),
                                          node.number("maxInclusive"))
+            case "union":
+                return dt.Union(self.simple[m.number("type")] for m in node)
             case "list":
                 return dt.List(self.simple[node.number("itemType")])
             case "dateTimeStamp" | "dayTimeDuration" | "yearMonthDuration":

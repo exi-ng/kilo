@@ -1,0 +1,15 @@
+<grammars xmlns="urn:exig:draft-2" builtinTypes="true">
+  <strings><uri value=""><local>v</local><local>x</local></uri></strings>
+  <simpleTypes>
+    <union>
+      <member type="30"/>
+      <member type="15"/>
+      <member type="39"/>
+    </union>
+  </simpleTypes>
+  <elementSets/>
+  <attributes><attribute uri="0" local="1" type="46" required="true"/></attributes>
+  <types><type><attributes>0</attributes><scalar type="46"/></type></types>
+  <elements><element uri="0" local="0" type="46"/></elements>
+  <global>0</global>
+</grammars>
