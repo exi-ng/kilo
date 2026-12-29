@@ -21,6 +21,8 @@ python3 -m unittest discover tests
 `encode --help` lists the rest. `--trim` leaves out indentation, and `-g` takes a
 grammar from an `.exig` file or an EXIG document in place of learning one.
 
+The [Claude Code channel](CLAUDE-CODE.md) delivers MIX messages from selected agents to an interactive session.
+
 ## XML and XSD versions
 
 The two versions are independent per document and default to 1.0. Kilo reads
