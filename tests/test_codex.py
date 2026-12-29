@@ -1,8 +1,12 @@
 """A local Codex app-server peer. No account, live daemon or model required."""
 
 import asyncio
+from contextlib import redirect_stderr
+import io
 import json
+import os
 from pathlib import Path
+import sys
 import tempfile
 import unittest
 
@@ -111,6 +115,44 @@ class CodexTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("turn/start", [c["method"] for c in self.calls])
         self.assertNotIn("thread/resume", [c["method"] for c in self.calls])
         self.assertEqual(len(self.delivery.batch()), 1)
+
+    async def test_continues_after_failed_turn(self):
+        self.inbox.store([message("1")])
+        self.state = "systemError"
+        self.assertTrue(await self.delivery.attempt(self.socket))
+        self.assertEqual(self.calls[-1]["method"], "turn/start")
+        self.inbox.store([message("2")])
+        self.state = "unexpected"
+        with self.assertRaisesRegex(DeliveryError, "unexpected"):
+            await self.delivery.attempt(self.socket)
+
+    async def test_reports_each_wait_once(self):
+        self.inbox.store([message("1")])
+        with redirect_stderr(io.StringIO()) as output:
+            for self.state in ("notLoaded", "notLoaded", "active", "active", "idle"):
+                await self.delivery.attempt(self.socket)
+            self.inbox.store([message("2")])
+            self.state = "active"
+            await self.delivery.attempt(self.socket)
+        self.assertEqual(output.getvalue().splitlines(), [
+            "Waiting, Codex thread is notLoaded, see --resume-unloaded",
+            "Waiting, Codex thread is active",
+            "Codex accepted 1 message(s) through seq 1",
+            "Waiting, Codex thread is active"])
+
+    async def test_monitor_error_is_brief(self):
+        code = ("import runpy, sqlite3, sys, kilo.mcp as m\n"
+                "async def fail(self): raise sqlite3.OperationalError('disk I/O error')\n"
+                "m.Bridge.monitor = fail\n"
+                f"sys.argv = ['codex', 'general', '--thread', '{THREAD}', '--jid', '{ACCOUNT}']\n"
+                "runpy.run_module('kilo.codex', run_name='__main__')")
+        with tempfile.TemporaryDirectory() as state:
+            process = await asyncio.create_subprocess_exec(
+                sys.executable, "-c", code, stderr=asyncio.subprocess.PIPE,
+                env={**os.environ, "XDG_STATE_HOME": state})
+            async with asyncio.timeout(20):
+                _, error = await process.communicate()
+        self.assertEqual((process.returncode, error), (1, b"codex: disk I/O error\n"))
 
     async def test_opt_in_resume_checks_state_before_turn(self):
         self.inbox.store([message("1")])

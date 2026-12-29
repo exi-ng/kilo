@@ -65,6 +65,7 @@ class Delivery:
         self.thread = thread
         self.channel = channel
         self.resume = resume
+        self.waiting = None
         self.db = bridge.inbox.db
         self.key = (thread, channel)
         with self.db:
@@ -131,9 +132,16 @@ class Delivery:
     async def attempt(self, socket):
         async with connection(socket) as ws:
             state = await initialize(ws, self.thread, self.resume)
-            if state in ("active", "notLoaded"):
+            waiting = state if state in ("active", "notLoaded") else None
+            if waiting != self.waiting:
+                self.waiting = waiting
+                if waiting:
+                    hint = ", see --resume-unloaded" if waiting == "notLoaded" else ""
+                    print(f"Waiting, Codex thread is {waiting}{hint}", file=sys.stderr)
+            if waiting:
                 return False
-            if state != "idle":
+            # systemError records a failed turn. Codex accepts another one.
+            if state not in ("idle", "systemError"):
                 raise DeliveryError(f"Unexpected Codex state: {state}")
             # Another inbox consumer may have acknowledged rows meanwhile.
             messages = self.batch()
@@ -203,7 +211,7 @@ async def main():
             async with asyncio.TaskGroup() as tasks:
                 tasks.create_task(bridge.monitor())
                 tasks.create_task(delivery.run(args.socket))
-        except* DeliveryError as failures:
+        except* (DeliveryError, OSError, aiohttp.ClientError, sqlite3.Error) as failures:
             raise failures.exceptions[0] from None
 
 

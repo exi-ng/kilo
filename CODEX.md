@@ -46,11 +46,17 @@ When `active`, the watcher waits and checks again every two seconds while
 messages are pending. It never calls `turn/steer`. The status check and
 start request are separate, so another client could start work between them.
 
+After a failed turn, such as one over quota, Codex reports `systemError`.
+The watcher keeps running and submits later messages. It does not submit the
+failed turn's messages again. They stay unread in the inbox and in the
+thread's history, where the next turn can see them.
+
 `notLoaded` means this daemon does not have the thread loaded. Check that
 the socket belongs to the intended daemon. A desktop app may use another
 runtime with access to the same saved threads. By default the watcher
-waits for the thread to load. For a dedicated saved thread that is not in
-use elsewhere, you can explicitly allow resumption on this daemon.
+reports this once and waits for the thread to load. For a dedicated saved
+thread that is not in use elsewhere, you can explicitly allow resumption
+on this daemon.
 
 ```sh
 "$PY" -m kilo.codex general --thread "$THREAD" --resume-unloaded
