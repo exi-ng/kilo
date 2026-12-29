@@ -33,12 +33,21 @@ signed requests return 403. The request limit is 8 MiB. A 202 means the
 message was queued locally. A 204 means ignored or duplicate. The SQLite
 file deliveries.sqlite3 records delivery IDs and payload hashes, keeping
 sent records for 30 days. Only pending or uncertain entries retain message
-text. Queued entries survive restart.
+text. Queued entries survive restart. Connection, TLS and login failures
+leave the oldest alert queued. The worker logs the error and retries after
+10 seconds. Later alerts wait behind it.
+
+The worker commits the uncertain state immediately before calling MIX send.
+After the echo, it retries a failed SQLite update every 10 seconds without
+sending the message again. Other worker database failures also log and
+retry. A restart before the confirmation is saved leaves an uncertain row.
+If GitHub receives a server error while the queue is locked, check delivery
+status and redeliver the webhook after the lock clears.
 
 An uncertain entry means a send was attempted or interrupted. Check channel
 history before retrying because the message may already have arrived.
 Stop the service, change only that delivery's state to queued if missing
-or sent if confirmed, then restart. Redelivering the identical payload
+or sent with body set to NULL if confirmed, then restart. Redelivering the identical payload
 through GitHub alone will be deduplicated.
 
 Run `python3 -m unittest discover tests -p test_github.py` with local

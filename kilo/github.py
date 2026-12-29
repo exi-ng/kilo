@@ -58,27 +58,40 @@ def number(value):
     return str(value)
 
 
-async def deliver(db, send, wake):
+async def deliver(db, session, wake, retry_delay):
+    confirmed = None
     while True:
-        wake.clear()
-        row = db.execute("SELECT id,body FROM deliveries WHERE state='queued' ORDER BY rowid LIMIT 1").fetchone()
-        if row is None:
-            await wake.wait()
-            continue
-        key, body = row
-        # Once sending begins a disconnect can mean the echo alone was lost.
-        with db:
-            db.execute("UPDATE deliveries SET state='uncertain' WHERE id=?", (key,))
+        submitted = False
         try:
-            await send(body)
+            # Keep a successful echo across database retries. Never resend it.
+            if confirmed is not None:
+                with db:
+                    db.execute("UPDATE deliveries SET state='sent',body=NULL WHERE id=?",
+                               (confirmed,))
+                confirmed = None
+            wake.clear()
+            row = db.execute("SELECT id,body FROM deliveries WHERE state='queued' "
+                             "ORDER BY rowid LIMIT 1").fetchone()
+            if row is None:
+                await wake.wait()
+                continue
+            key, body = row
+            async with session() as client:
+                # Login is complete. From here a lost echo can hide a successful send.
+                with db:
+                    db.execute("UPDATE deliveries SET state='uncertain' WHERE id=?", (key,))
+                submitted = True
+                await client.send("general", body)
+                confirmed = key
         except Exception as exc:
-            logging.error("Check delivery %s before retrying (%s)", key, type(exc).__name__)
-        else:
-            with db:
-                db.execute("UPDATE deliveries SET state='sent',body=NULL WHERE id=?", (key,))
+            if submitted and confirmed is None:
+                logging.error("Check delivery %s before retrying (%s)", key, type(exc).__name__)
+                continue
+            logging.warning("Bridge retry in %ss (%s)", retry_delay, type(exc).__name__)
+            await asyncio.sleep(retry_delay)
 
 
-def application(secret, repo, path, send):
+def application(secret, repo, path, session, *, retry_delay=10):
     if len(secret) < 32 or not re.fullmatch(r"[\w.-]+/[\w.-]+", repo):
         raise ValueError("supply a strong secret and one owner/repo")
     app = web.Application(client_max_size=8 * 1024 * 1024)
@@ -86,10 +99,10 @@ def application(secret, repo, path, send):
 
     async def worker(app):
         nonlocal db
-        db = sqlite3.connect(path)
+        db = sqlite3.connect(path, timeout=0.1)
         db.execute("""CREATE TABLE IF NOT EXISTS deliveries(
             id TEXT PRIMARY KEY, digest TEXT UNIQUE, body TEXT, state TEXT, created INTEGER)""")
-        task = asyncio.create_task(deliver(db, send, wake))
+        task = asyncio.create_task(deliver(db, session, wake, retry_delay))
         try:
             yield
         finally:
@@ -132,13 +145,12 @@ def application(secret, repo, path, send):
 
 
 def main():
-    async def send(body):
-        async with connect(os.environ["KILO_JID"], os.environ["KILO_PASSWORD"],
-                           resource="kilo-github") as client:
-            await client.send("general", body)
+    def session():
+        return connect(os.environ["KILO_JID"], os.environ["KILO_PASSWORD"],
+                       resource="kilo-github")
 
     app = application(os.environ["KILO_WEBHOOK_SECRET"].encode(), os.environ["KILO_REPO"],
-                      "deliveries.sqlite3", send)
+                      "deliveries.sqlite3", session)
     web.run_app(app, host="127.0.0.1", port=18764, access_log=None)
 
 
