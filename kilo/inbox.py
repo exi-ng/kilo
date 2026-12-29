@@ -109,15 +109,18 @@ class Inbox:
             try:
                 yield
             finally:
-                # wait_closed() can wait for active clients, including an MCP
-                # monitor that stays connected until we close its socket.
+                # Stop new connects. The selector reports pending sockets,
+                # accepts them and attaches transports on separate loop turns.
+                # Closing before attach raises in asyncio.Server._attach.
+                sock.unlink(missing_ok=True)
+                for _ in range(3):
+                    await asyncio.sleep(0)
                 server.close()
-                # A client accepted in this loop turn registers in the next one.
+                # Let the final connection_made callback register its watcher.
                 await asyncio.sleep(0)
                 # close() would wait to flush to a watcher that stopped reading.
                 for writer in self.watchers.values():
                     writer.transport.abort()
-                sock.unlink(missing_ok=True)
                 await server.wait_closed()
 
 

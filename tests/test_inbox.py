@@ -101,6 +101,10 @@ class InboxTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_shutdown_during_connect(self):
         # Shut down at each stage of accepting a client.
+        loop = asyncio.get_running_loop()
+        errors = []
+        self.addCleanup(loop.set_exception_handler, loop.get_exception_handler())
+        loop.set_exception_handler(lambda loop, context: errors.append(context))
         for turns in range(6):
             with self.subTest(turns=turns), socket.socket(socket.AF_UNIX) as client:
                 async with asyncio.timeout(3):
@@ -108,6 +112,8 @@ class InboxTests(unittest.IsolatedAsyncioTestCase):
                         client.connect(str(self.path / "events.sock"))
                         for _ in range(turns):
                             await asyncio.sleep(0)
+        await asyncio.sleep(0)
+        self.assertEqual(errors, [])
 
     async def test_reconnect_recovers_overlap_and_filters_live(self):
         first, second = AsyncMock(), AsyncMock()
