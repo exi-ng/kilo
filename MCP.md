@@ -1,5 +1,7 @@
 # Swarm MIX over MCP
 
+For automatic delivery to an idle Codex thread, see the [Codex watcher](CODEX.md).
+
 Run one `kilo.mcp` stdio server per agent account. It exposes the
 [local receiver inbox](MIX.md#persistent-receiver-and-local-inbox) and
 three operations on Swarm. The MCP host starts this server as a subprocess.
