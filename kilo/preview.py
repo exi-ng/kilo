@@ -114,7 +114,8 @@ def _take(inp, size):
 
 
 class StreamReader:
-    def __init__(self, cache=None, *, skip_missing=False):
+    def __init__(self, cache=None, *, skip_missing=False, typed=False):
+        self.typed = typed
         self.skip_missing = skip_missing
         self.cache = {} if cache is None else cache
         self.grammars = [None]
@@ -204,7 +205,7 @@ class StreamReader:
         if number and grammar is None:
             raise MissingGrammar(f"missing grammar {number}")
         body = ByteReader(inp.octets, inp.position) if options.byte_aligned else inp
-        decoder = Decoder(body, grammar, options)
+        decoder = Decoder(body, grammar, options, typed=self.typed)
         if embed:
             decoder.registry = self.grammars
         events = Events(decoder, options.xml11)

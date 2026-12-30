@@ -8,11 +8,12 @@ Each datatype has three methods:
 """
 
 import base64
+import decimal
 from calendar import monthrange
 import re
 
 from .bits import width
-from .names import SPACE, QValue
+from .names import SPACE, QValue, TypedText
 
 
 class Datatype:
@@ -33,8 +34,9 @@ class String(Datatype):
     def put(self, out, value, tables, name):
         tables.put_value(out, name, value, self.restricted)
 
-    def get(self, inp, tables, name):
-        return tables.get_value(inp, name, self.restricted)
+    def get(self, inp, tables, name, *, typed=False):
+        text = tables.get_value(inp, name, self.restricted)
+        return TypedText(text, "string", text) if typed else text
 
 
 class Name(Datatype):
@@ -48,7 +50,7 @@ class Name(Datatype):
     def put(self, out, value, tables, name):
         tables.put_name(out, *value)
 
-    def get(self, inp, tables, name):
+    def get(self, inp, tables, name, *, typed=False):
         return QValue(*tables.get_name(inp))
 
 
@@ -68,10 +70,12 @@ class Boolean(Datatype):
         else:
             out.bits(value >> 1, 1)
 
-    def get(self, inp, tables, name):
+    def get(self, inp, tables, name, *, typed=False):
         if self.pattern:
-            return ("false", "0", "true", "1")[inp.bits(2)]
-        return ("false", "true")[inp.bits(1)]
+            text = ("false", "0", "true", "1")[inp.bits(2)]
+        else:
+            text = ("false", "true")[inp.bits(1)]
+        return TypedText(text, "boolean", text in ("true", "1")) if typed else text
 
 
 class Integer(Datatype):
@@ -86,8 +90,9 @@ class Integer(Datatype):
     def put(self, out, value, tables, name):
         put_int(out, value)
 
-    def get(self, inp, tables, name):
-        return str(get_int(inp))
+    def get(self, inp, tables, name, *, typed=False):
+        value = get_int(inp)
+        return TypedText(str(value), "integer", value) if typed else str(value)
 
 
 class UnsignedInteger(Integer):
@@ -100,8 +105,9 @@ class UnsignedInteger(Integer):
     def put(self, out, value, tables, name):
         out.uint(value)
 
-    def get(self, inp, tables, name):
-        return str(inp.uint())
+    def get(self, inp, tables, name, *, typed=False):
+        value = inp.uint()
+        return TypedText(str(value), "unsignedInteger", value) if typed else str(value)
 
 
 class BoundedInteger(Integer):
@@ -121,8 +127,9 @@ class BoundedInteger(Integer):
     def put(self, out, value, tables, name):
         out.bits(value - self.low, self.width)
 
-    def get(self, inp, tables, name):
-        return str(self.low + inp.bits(self.width))
+    def get(self, inp, tables, name, *, typed=False):
+        value = self.low + inp.bits(self.width)
+        return TypedText(str(value), "boundedInteger", value) if typed else str(value)
 
 
 class Decimal(Datatype):
@@ -145,10 +152,11 @@ class Decimal(Datatype):
         out.uint(whole)
         out.uint(fraction)
 
-    def get(self, inp, tables, name):
+    def get(self, inp, tables, name, *, typed=False):
         sign = "-" if inp.bits(1) else ""
         whole = inp.uint()
-        return f"{sign}{whole}.{str(inp.uint())[::-1]}"
+        text = f"{sign}{whole}.{str(inp.uint())[::-1]}"
+        return TypedText(text, "decimal", decimal.Decimal(text)) if typed else text
 
 
 class Float(Datatype):
@@ -189,8 +197,16 @@ class Float(Datatype):
         for part in value:
             put_int(out, part)
 
-    def get(self, inp, tables, name):
+    def get(self, inp, tables, name, *, typed=False):
         mantissa, exponent = get_int(inp), get_int(inp)
+        if not self.SPECIAL <= exponent < -self.SPECIAL:
+            raise ValueError("exponent out of range")
+        if not -(1 << 63) <= mantissa < 1 << 63:
+            raise ValueError("mantissa over 64 bits")
+        text = self._text(mantissa, exponent)
+        return TypedText(text, "float", decimal.Decimal(text)) if typed else text
+
+    def _text(self, mantissa, exponent):
         if exponent == self.SPECIAL:
             return {1: "INF", -1: "-INF"}.get(mantissa, "NaN")
         if mantissa == 0:
@@ -203,6 +219,7 @@ class Float(Datatype):
 
 
 class HexBinary(Datatype):
+    kind = "hexBinary"
     charset = "\t\n\r 0123456789ABCDEFabcdef"
 
     def parse(self, text):
@@ -213,14 +230,17 @@ class HexBinary(Datatype):
         for octet in value:
             out.bits(octet, 8)
 
-    def get(self, inp, tables, name):
-        return self.text(bytes(inp.bits(8) for _ in range(inp.uint())))
+    def get(self, inp, tables, name, *, typed=False):
+        value = bytes(inp.bits(8) for _ in range(inp.uint()))
+        text = self.text(value)
+        return TypedText(text, self.kind, value) if typed else text
 
     def text(self, value):
         return value.hex().upper()
 
 
 class Base64Binary(HexBinary):
+    kind = "base64Binary"
     charset = ("\t\n\r +/0123456789=ABCDEFGHIJKLMNOPQRSTUVWXYZ"
                "abcdefghijklmnopqrstuvwxyz")
 
@@ -236,6 +256,7 @@ class Duration(String):
 
     def __init__(self, kind):
         super().__init__()
+        self.kind = kind
         months = r"(?:[0-9]+Y)?(?:[0-9]+M)?"
         days = (r"(?:[0-9]+D)?(?:T(?=[0-9.])(?:[0-9]+H)?(?:[0-9]+M)?"
                 r"(?:(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)S)?)?")
@@ -249,15 +270,16 @@ class Duration(String):
             raise ValueError("invalid duration")
         return text
 
-    def get(self, inp, tables, name):
-        return self.parse(super().get(inp, tables, name))
+    def get(self, inp, tables, name, *, typed=False):
+        text = self.parse(super().get(inp, tables, name))
+        return TypedText(text, self.kind, text) if typed else text
 
 
 class EmptyType(Datatype):
     def parse(self, text):
         raise ValueError("type has no constructible values")
 
-    def get(self, inp, tables, name):
+    def get(self, inp, tables, name, *, typed=False):
         raise ValueError("type has no constructible values")
 
 
@@ -282,6 +304,7 @@ class DateTime(Datatype):
 
     def __init__(self, kind, xsd11=False):
         self.xsd11 = xsd11
+        self.kind = kind
         self.timestamp = kind == "dateTimeStamp"
         self.form = self.KINDS["dateTime" if self.timestamp else kind]
         pattern = "".join(self.PARTS.get(c, c) for c in self.form)
@@ -341,7 +364,7 @@ class DateTime(Datatype):
             offset = hours * 64 + minutes
             out.bits(896 + (-offset if zone[0] == "-" else offset), 11)
 
-    def get(self, inp, tables, name):
+    def get(self, inp, tables, name, *, typed=False):
         part = {}
         if "Y" in self.form:
             year = get_int(inp) + 2000
@@ -362,7 +385,7 @@ class DateTime(Datatype):
             sign = "-" if offset < 0 else "+"
             text += f"{sign}{hours:02d}:{minutes:02d}" if offset else "Z"
         self.parse(text)
-        return text
+        return TypedText(text, self.kind, text) if typed else text
 
 
 class Union(Datatype):
@@ -387,11 +410,14 @@ class Union(Datatype):
         out.bits(index, self.width)
         self.members[index].put(out, parsed, tables, name)
 
-    def get(self, inp, tables, name):
+    def get(self, inp, tables, name, *, typed=False):
         index = inp.bits(self.width)
         if index >= len(self.members):
             raise ValueError("unused union selector")
-        return self.members[index].get(inp, tables, name)
+        # Keep the wire selector. Normalizing integer "+1" to "1" can make
+        # the decoded text match an earlier boolean member on a second parse.
+        member = self.members[index].get(inp, tables, name, typed=typed)
+        return TypedText(member, "union", parts=(member,), selector=index) if typed else member
 
 
 class List(Datatype):
@@ -407,9 +433,13 @@ class List(Datatype):
         for item in value:
             self.item.put(out, item, tables, name)
 
-    def get(self, inp, tables, name):
-        return " ".join(self.item.get(inp, tables, name)
-                        for _ in range(inp.uint()))
+    def get(self, inp, tables, name, *, typed=False):
+        items = (self.item.get(inp, tables, name, typed=typed)
+                 for _ in range(inp.uint()))
+        if not typed:
+            return " ".join(items)
+        parts = tuple(items)
+        return TypedText(" ".join(parts), "list", parts=parts)
 
 
 class Enumeration(Datatype):
@@ -431,8 +461,10 @@ class Enumeration(Datatype):
     def put(self, out, value, tables, name):
         out.bits(value, self.width)
 
-    def get(self, inp, tables, name):
-        return self.values[inp.bits(self.width)]
+    def get(self, inp, tables, name, *, typed=False):
+        index = inp.bits(self.width)
+        text = self.values[index]
+        return TypedText(text, "enumeration", text, selector=index) if typed else text
 
 
 def put_int(out, value):

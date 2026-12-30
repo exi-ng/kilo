@@ -15,12 +15,13 @@ type and one end. A fixed text goes before a type that would take it too. So
 there is one way at most to take a text to pieces, and no need to search.
 """
 
+import decimal
 import re
 from dataclasses import dataclass, field
 
 from .bits import BitReader, BitWriter, width
 from .datatypes import Datatype, Decimal
-from .names import SPACE
+from .names import SPACE, TypedText
 from .tables import Tables
 
 NUMBER = re.compile(r"[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
@@ -81,10 +82,14 @@ class Number(Datatype):
         out.bits(places, self.width)
         out.uint(abs(value))
 
-    def get(self, inp, tables, name):
+    def get(self, inp, tables, name, *, typed=False):
         sign = -1 if self.signed and inp.bits(1) else 1
         places = inp.bits(self.width)
-        return write_number(sign * inp.uint(), places)
+        value = sign * inp.uint()
+        text = write_number(value, places)
+        if typed:
+            return TypedText(text, "number", decimal.Decimal(text) if places else value)
+        return text
 
 
 @dataclass(eq=False)
@@ -165,10 +170,15 @@ class Pieces(Datatype):
             if type:
                 type.put(out, value, tables, name)
 
-    def get(self, inp, tables, name):
-        return join(self.read(inp, tables, name))
+    def get(self, inp, tables, name, *, typed=False):
+        items = self.read(inp, tables, name, typed=typed)
+        if not typed:
+            return join(items)
+        parts = tuple(value for value, _ in items)
+        text = join((part, part.kind == "number") for part in parts)
+        return TypedText(text, "pieces", parts=parts)
 
-    def read(self, inp, tables, name):
+    def read(self, inp, tables, name, *, typed=False):
         """The pieces one by one: text, and whether it is a number."""
         state = self.states[0]
         while True:
@@ -180,9 +190,9 @@ class Pieces(Datatype):
             if what is None:
                 return
             if isinstance(what, str):
-                yield what, False
+                yield (TypedText(what, "literal", what) if typed else what), False
             else:
-                yield what.get(inp, tables, name), isinstance(what, Number)
+                yield what.get(inp, tables, name, typed=typed), isinstance(what, Number)
 
 
 class Tokens(Pieces):
@@ -253,8 +263,12 @@ class Tokens(Pieces):
             pieces.append((index, len(choices), None, literal))
             pos += len(literal)
 
-    def get(self, inp, tables, name):
-        return "".join(value for value, _ in self.read(inp, tables, name))
+    def get(self, inp, tables, name, *, typed=False):
+        values = (v for v, _ in self.read(inp, tables, name, typed=typed))
+        if not typed:
+            return "".join(values)
+        parts = tuple(values)
+        return TypedText("".join(parts), "tokens", parts=parts)
 
 
 def goes_without_saying(tokens, i):

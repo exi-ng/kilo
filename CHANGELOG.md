@@ -3,6 +3,18 @@
 This tracks experimental Kilo wire decisions for other implementations.
 Entries describe Kilo's proposals, which may change before standardization.
 
+## Unreleased — typed text API
+
+Kilo readers accept `typed=True` to expose scalar values, nested parts and
+wire selectors through `TypedText`. This is a local decoder setting.
+The wire format, EXIG bootstrap, grammar digests and test vectors are
+unchanged. Other implementations need no changes.
+
+Copies and pickle round trips preserve nested `TypedText` metadata.
+Plain and typed readers now reject malformed EXI floats with `ValueError`
+when the mantissa exceeds signed 64-bit limits or the wire exponent falls
+outside −16384 through 16383. The lower endpoint still encodes special values.
+
 ## Unreleased — reusable SVG grammar
 
 [svg.xml](kilo/grammars/svg.xml) uses the existing draft 3 bootstrap, exact

@@ -256,6 +256,46 @@ outside the learned bounds may require a different grammar in strict mode.
 Use `learn(events, typed=False)` to keep all inferred values as strings.
 These choices use existing EXIG types and can change learned grammar digests.
 
+## Reading typed text
+
+Pass `typed=True` to `decode`, `open_stream` or `StreamReader` to inspect
+attribute and character values as `TypedText`, a subclass of `str`.
+The default stays plain text. QName values such as `xsi:type` keep their
+existing `QValue` representation.
+
+```python
+from pathlib import Path
+from kilo import decode
+
+logo = Path("tests/exi2/exi-ng.exi").read_bytes()
+points = next(e.value for e in decode(logo, typed=True)
+              if e.kind == "AT" and e.name.local == "points")
+coords = [p.native for p in points.atoms() if p.kind == "boundedInteger"]
+assert coords == [0, 30, 54, 0, 54, 30, 0, 60]
+```
+
+`kind` identifies the decoded representation. Scalar `native` values are
+integers, booleans, bytes, `decimal.Decimal` (including EXI floats and
+fractional numbers), or strings (including dates and durations).
+With lexical preservation, string values stay strings.
+
+For lists, unions, pieces and tokens, `native` is `None` and `parts` holds
+the ordered children. A union has one child. Use `atoms()` to walk the
+leaves, including explicit literals. Use `str(value)` for the complete
+text with implicit separators.
+
+`selector` is the zero-based union member or enumeration index read from
+the stream, otherwise `None`. The encoder still selects members from XML
+text. For example, integer `+1` may decode as `1` and match an earlier
+boolean member when encoded again.
+
+Shallow copies, deep copies and pickle round trips preserve the type,
+native value, nested parts and selectors of `TypedText`.
+
+Both plain and typed readers raise `ValueError` for EXI floats with a
+mantissa outside the signed 64-bit range or a wire exponent outside
+−16384 through 16383. The exponent −16384 is reserved for infinities and NaN.
+
 ## Reusing one SVG grammar
 
 [svg.xml](kilo/grammars/svg.xml) is an optional EXIG 2 grammar for a
