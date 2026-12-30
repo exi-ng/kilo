@@ -117,6 +117,9 @@ def read_exig(octets):
     schema_id = options.grammar_id if options else None
     name = {exig.DRAFT_2: "exig-2", exig.UNION_ID: "exig-2-union"}.get(
         schema_id, "exig-1")
+    if name == "exig-1" and schema_id and schema_id.startswith("urn:exig:") \
+            and schema_id != exig.DRAFT_1:
+        raise Unsupported(f"unsupported EXIG schema ID: {schema_id}")
     decoder = open_stream(octets, exig.shipped(name))
     grammar = exig.grammars(decoder)
     if grammar.has_union != (schema_id == exig.UNION_ID):

@@ -61,6 +61,31 @@ class UnionTests(unittest.TestCase):
             with self.subTest(types=types), self.assertRaises(ValueError):
                 grammar(types)
 
+    def test_shared_union_expansion(self):
+        types = union(30, 15)
+        for ref in range(46, 56):
+            types += union(ref, ref)
+        grammar(types)  # 4094 member occurrences
+        with self.assertRaisesRegex(ValueError, "expanded union"):
+            grammar(types + union(56, 56))
+        with self.assertRaisesRegex(ValueError, "expanded union"):
+            grammar(types + '<list itemType="56"/>' + union(57, 57))
+
+    def test_type_depth_in_both_declaration_orders(self):
+        def lists(refs):
+            return "".join(f'<list itemType="{ref}"/>' for ref in refs)
+        grammar(lists([30, *range(46, 109)]))
+        for refs in ([30, *range(46, 110)], [*range(47, 2046), 30]):
+            with self.assertRaisesRegex(ValueError, "depth limit"):
+                grammar(lists(refs))
+
+    def test_unknown_schema_id(self):
+        g = grammar("<integer/>")
+        data = encode_1(g.document, exig.shipped("exig-2"),
+                        Options(strict=True, grammar_id="urn:exig:future"))
+        with self.assertRaisesRegex(Unsupported, "urn:exig:future"):
+            read_exig(data)
+
     def test_bootstraps(self):
         for file, schema_id in (("path", exig.DRAFT_2), ("union", exig.UNION_ID)):
             raw = (FIXTURES / f"{file}.grammar.xml").read_bytes()

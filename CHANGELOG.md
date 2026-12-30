@@ -22,6 +22,14 @@ Entries describe Kilo's proposals, which may change before standardization.
   grammar, including built-ins when enabled. Preserve order and nesting.
   Forward references are allowed. Reject cycles and out-of-range references.
 
+### Kilo reader limits
+
+Kilo rejects paths deeper than 64 declared simple types (built-ins count
+as zero) and more than 4096 expanded union member references per simple
+type. Repeated references count separately, including through lists,
+enumerations and pieces. These local limits do not change the wire format.
+Unknown `urn:exig:` schema IDs raise `Unsupported` before body decoding.
+
 ### Value encoding
 
 1. In typed mode try member parsers in declaration order against the original

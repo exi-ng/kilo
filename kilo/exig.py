@@ -23,6 +23,10 @@ DRAFT_1 = "urn:exig:draft-1"
 DRAFT_2 = "urn:exig:draft-2"
 UNION_ID = "urn:exig:draft-2:union-1"
 
+# Local resource limits, independent of the wire format.
+MAX_TYPE_DEPTH = 64
+MAX_UNION_MEMBERS = 4096
+
 # The built-in types others derive from, which xsi:type can replace.
 _CASTABLE = set("""
     anyType anySimpleType string normalizedString token Name NCName decimal
@@ -144,6 +148,8 @@ class _Builder:
         first = len(self.simple)
         self.simple += [None] * len(nodes)
         self.visiting = set()
+        self.depth = [0] * len(self.simple)
+        self.union_members = [0] * len(self.simple)
         for i in range(first, len(self.simple)):
             self.simple_type(i, nodes, first)
 
@@ -209,19 +215,36 @@ class _Builder:
             raise ValueError("cyclic simple type reference")
         if self.simple[i] is not None:
             return
+        if len(self.visiting) >= MAX_TYPE_DEPTH:
+            raise ValueError("simple type depth limit exceeded")
         self.visiting.add(i)
         node = nodes[i - first]
+        refs = []
         if node.tag == "union":
             for member in node:
                 if member.tag != "member" or "type" not in member.attributes:
                     raise ValueError("expected a typed union member")
-                self.simple_type(member.number("type"), nodes, first)
-        pieces = [p for state in node for p in state] \
-            if node.tag == "pieces" else []
-        for n in (node, *pieces):
-            for name in ("itemType", "base", "type"):
-                if name in n.attributes:
-                    self.simple_type(n.number(name), nodes, first)
+                refs.append(member.number("type"))
+            self.union_members[i] = len(refs)
+        elif node.tag == "pieces":
+            refs.extend(p.number("type") for state in node for p in state
+                        if p.tag == "piece")
+        elif node.tag == "list":
+            refs.append(node.number("itemType"))
+        elif node.tag == "enumeration":
+            refs.append(node.number("base"))
+
+        # Count every occurrence, including repeated references to a shared
+        # subtree. Cache both costs so declaration order cannot bypass limits.
+        self.depth[i] = 1
+        for ref in refs:
+            self.simple_type(ref, nodes, first)
+            self.depth[i] = max(self.depth[i], 1 + self.depth[ref])
+            self.union_members[i] += self.union_members[ref]
+            if self.depth[i] > MAX_TYPE_DEPTH:
+                raise ValueError("simple type depth limit exceeded")
+            if self.union_members[i] > MAX_UNION_MEMBERS:
+                raise ValueError("expanded union member limit exceeded")
         self.simple[i] = self.datatype(node)
         self.visiting.remove(i)
 
