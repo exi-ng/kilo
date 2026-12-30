@@ -40,7 +40,7 @@ class Tokens(unittest.TestCase):
         raw = (FIXTURES / "exi-ng.grammar.xml").read_bytes()
         g = exig.grammars(read_xml(raw, trim=True))
         data = encode_exig(g)
-        self.assertEqual(get_header(data)[1].grammar_id, exig.DRAFT_2)
+        self.assertEqual(get_header(data)[1].grammar_id, "urn:exig:draft-3")
         self.assertEqual(encode_exig(read_exig(data)), data)
         svg = (FIXTURES / "exi-ng.svg").read_bytes()
         for aligned in (False, True):
@@ -80,6 +80,21 @@ class Tokens(unittest.TestCase):
             g = grammar(states, exact=False)
             with self.subTest(text=text), self.assertRaises(EncodeError):
                 encode(read_xml(f"<v>{text}</v>"), g, Options(strict=True))
+
+    def test_delimiter_across_normalized_boundary(self):
+        g = grammar('''<state><piece type="19" next="1"/></state>
+            <state><text next="2">00</text></state>
+            <state><piece type="39" next="3"/></state>
+            <state><end/></state>''', exact=False)
+        for aligned in (False, True):
+            opts = Options(strict=True, byte_aligned=aligned)
+            with self.assertRaises(EncodeError):
+                encode(read_xml("<v>500x</v>"), g, opts)
+            # A changed spelling is fine when the second pass is stable.
+            data = encode(read_xml("<v>05.100x</v>"), g, opts)
+            xml = write_xml(decode(data)).strip()
+            self.assertEqual(xml, "<v>5.100x</v>")
+            self.assertEqual(encode(read_xml(xml), g, opts), data)
 
     def test_longest_literal_keeps_wire_index(self):
         for words in (("a", "ab"), ("ab", "a")):

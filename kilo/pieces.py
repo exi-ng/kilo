@@ -200,8 +200,16 @@ class Tokens(Pieces):
                         raise ValueError("typed fields need separate delimiter states")
 
     def parse(self, text):
+        pieces, decoded = self._split(text)
+        # Normalization can form a delimiter across a field boundary.
+        if decoded != text and self._split(decoded)[1] != decoded:
+            raise ValueError("unstable token spelling")
+        return pieces
+
+    def _split(self, text):
         state = self.states[0]
         pieces = []
+        rendered = []
         pos = 0
         while True:
             choices = state.productions
@@ -225,6 +233,7 @@ class Tokens(Pieces):
                 if not decoded or any(t in decoded for t, _ in following.productions
                                       if t is not None):
                     raise ValueError("typed field changes token boundaries")
+                rendered.append(decoded)
                 pieces.append((0, 1, field, parsed))
                 pos, state = stop, following
                 continue
@@ -235,11 +244,12 @@ class Tokens(Pieces):
             if pos == len(text):
                 index = state.place(None)
                 pieces.append((index, len(choices), None, None))
-                return pieces
+                return pieces, "".join(rendered)
             _, index = max(matches, default=(0, None))
             if index is None:
                 raise ValueError("expected a token delimiter or end")
             literal, state = choices[index]
+            rendered.append(literal)
             pieces.append((index, len(choices), None, literal))
             pos += len(literal)
 

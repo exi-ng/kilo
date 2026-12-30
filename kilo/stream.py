@@ -103,7 +103,7 @@ def open_stream(octets, grammars=None, options=None):
 def encode_exig(grammars):
     """A self-identifying EXIG 2 file, independent of document options."""
     return encode_1(grammars.document, exig.shipped("exig-2"),
-                    Options(strict=True, grammar_id=exig.DRAFT_2))
+                    Options(strict=True, grammar_id=exig.SCHEMA_ID))
 
 
 def read_exig(octets):
@@ -113,9 +113,9 @@ def read_exig(octets):
         raise ValueError("expected an EXI 1 grammar file")
     schema_id = options.grammar_id if options else None
     if schema_id and schema_id.startswith("urn:exig:") and schema_id not in (
-            exig.DRAFT_1, exig.DRAFT_2):
+            exig.DRAFT_1, exig.SCHEMA_ID):
         raise Unsupported(f"unsupported EXIG schema ID: {schema_id}")
-    name = "exig-2" if schema_id == exig.DRAFT_2 else "exig-1"
+    name = "exig-2" if schema_id == exig.SCHEMA_ID else "exig-1"
     decoder = open_stream(octets, exig.shipped(name))
     grammar = exig.grammars(decoder)
     inp = decoder.inp

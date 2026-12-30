@@ -168,7 +168,7 @@ grammars and `info` reports grammar sizes and per-document options.
 the result of `learn(events)`. For objects, `encode_exig(grammar)` produces
 the exact file bytes used inline or hashed for a digest. Kilo writes EXIG 2
 as a strict bit-packed EXI 1 document. Every EXIG 2 file uses the same `schemaId`,
-`urn:exig:draft-2`. This experimental convention selects the built-in
+`urn:exig:draft-3`. The XML namespace stays `urn:exig:draft-2`. The ID selects the built-in
 [EXIG 2 grammar](kilo/grammars/exig-2.xml) independently of application
 document options. The bootstrap grammar takes no stream number. Existing
 EXIG 1 files remain usable. The EXI 1 header inside a grammar file belongs
@@ -301,6 +301,8 @@ end of input. At the same position the longest matching literal wins.
 Write every separator explicitly, including spaces. Use a union for
 alternative types in one field. Even when normalization is allowed, a
 decoded field must be nonempty and contain no following delimiter.
+The complete decoded value must also stay unchanged when parsed and
+decoded again. This catches separators formed across field boundaries.
 With `exact="true"` the spelling must survive encoding and decoding.
 
 The [EXI-NG logo example](tests/exi2/exi-ng.grammar.xml) uses bounded integers

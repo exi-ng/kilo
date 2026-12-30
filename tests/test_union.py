@@ -81,7 +81,7 @@ class UnionTests(unittest.TestCase):
 
     def test_unknown_schema_id(self):
         g = grammar("<integer/>")
-        for suffix in ("future", "draft-2:union-1", "draft-2:tokens-1"):
+        for suffix in ("future", "draft-2", "draft-2:union-1", "draft-2:tokens-1"):
             data = encode_1(g.document, exig.shipped("exig-2"),
                             Options(strict=True, grammar_id="urn:exig:" + suffix))
             with self.assertRaisesRegex(Unsupported, "urn:exig:" + suffix):
@@ -91,7 +91,7 @@ class UnionTests(unittest.TestCase):
         for file in ("path", "union", "exi-ng"):
             raw = (FIXTURES / f"{file}.grammar.xml").read_bytes()
             data = encode_exig(exig.grammars(read_xml(raw, trim=True)))
-            self.assertEqual(get_header(data)[1].grammar_id, exig.DRAFT_2)
+            self.assertEqual(get_header(data)[1].grammar_id, "urn:exig:draft-3")
             self.assertEqual(encode_exig(read_exig(data)), data)
         with self.assertRaises(Unsupported):
             encode_1(read_xml("<v>1</v>"), grammar(union(30, 15)))

@@ -7,14 +7,17 @@ Entries describe Kilo's proposals, which may change before standardization.
 
 Every EXIG 2 file now uses the [same schema](schemas/exig-2.xsd) and
 [bootstrap grammar](kilo/grammars/exig-2.xml). The grammar file remains
-a strict bit-packed EXI 1 document with schema ID `urn:exig:draft-2`.
-The XML namespace is unchanged. The experimental `:union-1` and `:tokens-1`
-IDs are retired and rejected. EXIG 1 and EXI 2 stream framing are unchanged.
+a strict bit-packed EXI 1 document. Its binary schema ID is now
+`urn:exig:draft-3`. The XML namespace stays `urn:exig:draft-2`.
+
+Reject the old binary IDs `urn:exig:draft-2`, `urn:exig:draft-2:union-1`
+and `urn:exig:draft-2:tokens-1` before decoding the body. The old base
+draft and the consolidated grammar use different event codes. Changing
+only the header of an old file is unsafe.
 
 **Regenerate EXIG 2 files, inline grammar items, digests and caches from
-source.** The old base draft used the same ID with different event codes,
-so the header alone cannot distinguish old base files. Upgrade both ends
-together. All current [EXI 2 vectors](tests/exi2/cases.tsv) were regenerated.
+source.** All six [EXI 2 vectors](tests/exi2/cases.tsv) were regenerated.
+EXIG 1 and EXI 2 stream framing are unchanged.
 
 ### Delimited typed tokens
 
@@ -37,7 +40,13 @@ For `tokens="true"` start at state zero and follow these rules.
 3. At a delimiter state take the longest matching literal.
    End only at input exhaustion with an end production. There is no escaping
    or backtracking. A missing transition fails the typed production.
-4. Write the ordinary zero-based piece selector in declaration order, then
+4. Concatenate the decoded fields and literals. If the resulting text
+   differs from the input, apply steps 1–3 once more to that complete text.
+   Reject the original value if the second pass fails or produces different
+   text. For example, decimal `5` followed by delimiter `00` and string `x`
+   renders as `5.000x`. The next pass would render `5.0000x`, so reject
+   `500x`. The check must leave the stream string tables untouched.
+5. Write the ordinary zero-based piece selector in declaration order, then
    the existing datatype payload for a field. A field selector costs zero
    bits. Literals and end have no payload. Reject unused selector codes.
    Concatenate decoded values and literals directly, without implicit spaces.
@@ -47,7 +56,7 @@ The [EXI-NG logo](tests/exi2/exi-ng.svg) comes from `exi/assets/exi-ng.svg`.
 The [example grammar](tests/exi2/exi-ng.grammar.xml) and
 [strict stream](tests/exi2/exi-ng.exi) retain indentation and omit comments.
 The complete 756-byte stream has SHA-256
-`aa133a55febc5db6fd33964dbb461920c606c2a7c27eb14b89ccc870482fc814`.
+`55db22ef6a65670025ea74976821502b25b2b694182c5815c7e164cf435a13b3`.
 
 ### Ordered unions
 
@@ -94,7 +103,7 @@ The ordered members are integer, boolean and string. In `<v x="1">true</v>`
 the attribute uses selector `00` followed by integer 1. The text uses
 selector `01` followed by boolean bit `1`. Selector `10` identifies string
 and `11` is invalid. The stream is 52 bytes. Its SHA-256 is
-`153ab3b32b3dcd927f85195892a155309525ddf8616b23a26f9e49825271de0d`.
+`a438ebced5b87b56712b8ddb1cfbd81c373c57a6bec34b62e381a6e5cc4399da`.
 
 Run `python3 -m unittest discover tests -p test_union.py` for selection,
 alignment, lexical mode, nested types and invalid cases. The existing

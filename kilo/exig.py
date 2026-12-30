@@ -1,7 +1,7 @@
 """EXIG documents: grammars as XML, and so as EXI.
 
 The format is described in EXIG.md of https://github.com/cor-dance/exi.
-Kilo adds draft 2, whose schema is schemas/exig-2.xsd.
+Kilo uses schemas/exig-2.xsd for EXIG 2. The file ID versions the bootstrap.
 
 Every grammar Kilo has starts here, its own ones too: grammars/*.xml are
 EXIG documents. grammars/exig-2.xml describes EXIG documents themselves.
@@ -20,7 +20,8 @@ from .tables import SCHEMA
 from .xmltext import read_xml
 
 DRAFT_1 = "urn:exig:draft-1"
-DRAFT_2 = "urn:exig:draft-2"
+DRAFT_2 = "urn:exig:draft-2"  # XML namespace
+SCHEMA_ID = "urn:exig:draft-3"  # binary grammar file
 
 # Local resource limits, independent of the wire format.
 MAX_TYPE_DEPTH = 64
