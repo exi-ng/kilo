@@ -256,6 +256,47 @@ outside the learned bounds may require a different grammar in strict mode.
 Use `learn(events, typed=False)` to keep all inferred values as strings.
 These choices use existing EXIG types and can change learned grammar digests.
 
+## Reusing one SVG grammar
+
+[svg.xml](kilo/grammars/svg.xml) is an optional EXIG 2 grammar for a
+collection of drawings. Use it directly for one document with
+
+```sh
+python3 -m kilo encode -g kilo/grammars/svg.xml tests/exi2/exi-ng.svg -o logo.exi
+python3 -m kilo decode logo.exi
+```
+
+For a stream, declare it once and keep its number across documents.
+
+```python
+from pathlib import Path
+from kilo import Options, StreamWriter, exig, read_xml
+
+wire = bytearray()
+writer = StreamWriter(wire.extend)
+svg = writer.grammar(exig.shipped("svg"))
+for filename in ("tests/exi2/exi-ng.svg", "tests/exi2/path.xml"):
+    writer.document(read_xml(Path(filename).read_bytes()), svg, Options(strict=True))
+```
+
+The grammar uses exact numeric pieces for path data and view boxes, a
+shorter form for repeated `x,y` pairs, and delimited fields for transform
+chains (including gradient and pattern transforms). Paint attributes
+try a literal `#` and hexBinary before falling back to strings. This
+preserves lowercase hex, named colors, paint references and CSS functions.
+Unfamiliar commands and separators can travel as text. Wildcards admit
+other elements and attributes. Strict encoding checks this grammar, which
+does not validate SVG syntax or parse CSS inside `style`.
+
+For a single small drawing the inline grammar can cost more than learning.
+With `trim=True` and strict encoding the logo takes 1,175 bytes including
+the shared grammar, versus 683 learned. On the 90 files selected below,
+one stream with one shared grammar took 102,067 bytes versus 104,210 with
+one learned grammar per document in the same stream format. To reproduce,
+use the sorted file list below with the writer above and pass `trim=True`
+to `read_xml`. For the comparison, call `writer.grammar(learn(events))`
+inside the loop instead of declaring the SVG grammar.
+
 ### Reproducing the learner benchmark
 
 Use sibling checkouts of `exi-ng/exi2-testsuite` at `4247ec2` and

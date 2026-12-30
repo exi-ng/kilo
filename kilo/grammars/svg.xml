@@ -1,0 +1,115 @@
+<?xml version="1.0"?>
+<!-- Shared SVG coding grammar. Preserve spelling, including unfamiliar syntax. -->
+<grammars xmlns="urn:exig:draft-2" builtinTypes="true" allGlobal="true">
+  <strings>
+    <uri value="">
+      <local>color</local><local>d</local><local>fill</local>
+      <local>flood-color</local><local>gradientTransform</local><local>height</local>
+      <local>id</local><local>lighting-color</local><local>patternTransform</local>
+      <local>points</local><local>stop-color</local><local>stroke</local>
+      <local>style</local><local>transform</local><local>viewBox</local>
+      <local>width</local><local>x</local><local>y</local>
+    </uri>
+    <uri value="http://www.w3.org/2000/svg">
+      <local>circle</local><local>clipPath</local><local>defs</local>
+      <local>ellipse</local><local>g</local><local>line</local>
+      <local>linearGradient</local><local>path</local><local>pattern</local>
+      <local>polygon</local><local>polyline</local><local>radialGradient</local>
+      <local>rect</local><local>stop</local><local>svg</local>
+      <local>text</local><local>title</local><local>tspan</local><local>use</local>
+    </uri>
+  </strings>
+  <simpleTypes>
+    <!-- 46. Noncanonical or higher precision numbers remain text. -->
+    <number places="7" signed="true"/>
+    <!-- 47. Repeated x,y pairs. A single space between pairs is implicit. -->
+    <pieces exact="true">
+      <state><piece type="46" next="1"/></state>
+      <state><text next="2">,</text></state>
+      <state><piece type="46" next="3"/></state>
+      <state><piece type="46" next="1"/><end/></state>
+    </pieces>
+    <!-- 48. One tag for a number, common path syntax, other text or end.
+         An empty separator joins adjacent numbers without a space. -->
+    <pieces exact="true">
+      <state>
+        <piece type="46"/><text next="2">,</text><text next="1"/>
+        <text next="2"> L </text><text next="2"> C </text><text next="2">l</text>
+        <piece type="39" next="2"/><end/>
+      </state>
+      <state><piece type="46" next="0"/></state>
+      <state><piece type="46" next="0"/><end/></state>
+    </pieces>
+    <!-- 49. Prefer the pair grammar for points. -->
+    <union><member type="47"/><member type="48"/><member type="39"/></union>
+    <!-- 50. One transform or a chain with explicit separators. -->
+    <pieces tokens="true" exact="true">
+      <state>
+        <text next="1">translate(</text><text next="1">scale(</text>
+        <text next="1">rotate(</text><text next="1">matrix(</text>
+        <text next="1">skewX(</text><text next="1">skewY(</text>
+      </state>
+      <state><piece type="48" next="2"/></state>
+      <state><text next="3">)</text></state>
+      <state>
+        <text next="0"> </text><text next="0">,</text><text next="0">, </text>
+        <text next="1">translate(</text><text next="1">scale(</text>
+        <text next="1">rotate(</text><text next="1">matrix(</text>
+        <text next="1">skewX(</text><text next="1">skewY(</text><end/>
+      </state>
+    </pieces>
+    <union><member type="50"/><member type="48"/><member type="39"/></union>
+    <!-- 52–53. Exact hexBinary for uppercase long colors, string otherwise. -->
+    <pieces tokens="true" exact="true">
+      <state><text next="1">#</text></state>
+      <state><piece type="28" next="2"/></state>
+      <state><end/></state>
+    </pieces>
+    <union><member type="52"/><member type="39"/></union>
+    <!-- 54. Path data and view boxes, or text when a number has too many places. -->
+    <union><member type="48"/><member type="39"/></union>
+  </simpleTypes>
+  <elementSets><set>0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18</set></elementSets>
+  <attributes>
+    <attribute uri="0" local="0" type="53"/>
+    <attribute uri="0" local="1" type="54"/>
+    <attribute uri="0" local="2" type="53"/>
+    <attribute uri="0" local="3" type="53"/>
+    <attribute uri="0" local="4" type="51"/>
+    <attribute uri="0" local="7" type="53"/>
+    <attribute uri="0" local="8" type="51"/>
+    <attribute uri="0" local="9" type="49"/>
+    <attribute uri="0" local="10" type="53"/>
+    <attribute uri="0" local="11" type="53"/>
+    <attribute uri="0" local="13" type="51"/>
+    <attribute uri="0" local="14" type="54"/>
+  </attributes>
+  <types>
+    <type>
+      <attributes>0 1 2 3 4 5 6 7 8 9 10 11</attributes>
+      <anyAttribute/>
+      <content><state><seSet set="0"/><seAny/><ee/><ch type="39"/></state></content>
+    </type>
+  </types>
+  <elements>
+    <element uri="4" local="0" type="46"/>
+    <element uri="4" local="1" type="46"/>
+    <element uri="4" local="2" type="46"/>
+    <element uri="4" local="3" type="46"/>
+    <element uri="4" local="4" type="46"/>
+    <element uri="4" local="5" type="46"/>
+    <element uri="4" local="6" type="46"/>
+    <element uri="4" local="7" type="46"/>
+    <element uri="4" local="8" type="46"/>
+    <element uri="4" local="9" type="46"/>
+    <element uri="4" local="10" type="46"/>
+    <element uri="4" local="11" type="46"/>
+    <element uri="4" local="12" type="46"/>
+    <element uri="4" local="13" type="46"/>
+    <element uri="4" local="14" type="46"/>
+    <element uri="4" local="15" type="46"/>
+    <element uri="4" local="16" type="46"/>
+    <element uri="4" local="17" type="46"/>
+    <element uri="4" local="18" type="46"/>
+  </elements>
+</grammars>

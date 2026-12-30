@@ -3,6 +3,19 @@
 This tracks experimental Kilo wire decisions for other implementations.
 Entries describe Kilo's proposals, which may change before standardization.
 
+## Unreleased — reusable SVG grammar
+
+[svg.xml](kilo/grammars/svg.xml) uses the existing draft 3 bootstrap, exact
+pieces, delimited tokens and ordered unions. No codec or framing changes.
+The grammar is an ordinary stream item with a stream-local number. Readers
+need no SVG-specific dispatch. For digest references cache the 635-byte
+result of `encode_exig(exig.shipped("svg"))`, whose SHA-256 is
+`af660aeffb53c5b3345271d401187d9931a94b7c65e788a0b95e96392a8a131c`.
+
+[Regression tests](tests/test_svg.py) reuse that grammar inline and by
+digest across the logo, path fixture and a mixed drawing, with both
+alignments. The earlier logo-specific vector remains unchanged.
+
 ## Unreleased — one EXIG 2 bootstrap (breaking draft change)
 
 Every EXIG 2 file now uses the [same schema](schemas/exig-2.xsd) and
