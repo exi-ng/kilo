@@ -3,6 +3,13 @@
 This tracks experimental Kilo wire decisions for other implementations.
 Entries describe Kilo's proposals, which may change before standardization.
 
+## Unreleased — typed text API
+
+Kilo readers accept `typed=True` to expose scalar values, nested parts and
+wire selectors through `TypedText`. This is a local decoder setting.
+The wire format, EXIG bootstrap, grammar digests and test vectors are
+unchanged. Other implementations need no changes.
+
 ## Unreleased — reusable SVG grammar
 
 [svg.xml](kilo/grammars/svg.xml) uses the existing draft 3 bootstrap, exact

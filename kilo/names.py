@@ -34,6 +34,28 @@ def resolve(text, scope):
     return QValue(QName(uri, local), prefix)
 
 
+class TypedText(str):
+    """Decoded XML text with its wire representation and ordered children."""
+
+    __slots__ = ("kind", "native", "parts", "selector")
+
+    def __new__(cls, text, kind, native=None, *, parts=(), selector=None):
+        obj = super().__new__(cls, text)
+        obj.kind = kind
+        obj.native = native
+        obj.parts = parts
+        obj.selector = selector
+        return obj
+
+    def atoms(self):
+        """Yield scalar values and explicit literals in document order."""
+        if self.kind in ("pieces", "tokens", "list", "union"):
+            for part in self.parts:
+                yield from part.atoms()
+        else:
+            yield self
+
+
 class Event(NamedTuple):
     """One EXI event.
 

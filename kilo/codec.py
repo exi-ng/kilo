@@ -184,7 +184,8 @@ class State:
 
 
 class Decoder(State):
-    def __init__(self, inp, grammars, options):
+    def __init__(self, inp, grammars, options, *, typed=False):
+        self.typed = typed
         super().__init__(grammars, options)
         self.inp = inp
         self.xml11 = options.xml11
@@ -203,6 +204,7 @@ class Decoder(State):
             event = self.event()
             if event.kind == "FR":
                 child = self.inner(self.inp.uint(), self.inp)
+                child.typed = self.typed
                 first = child.event()
                 if first.kind != "SE":
                     raise ValueError("expected fragment element")
@@ -233,10 +235,10 @@ class Decoder(State):
                                      tables.get_local(inp, name.uri))
                     prefix = tables.get_prefix(inp, name.uri)
                 if p.event == "AT":
-                    value = self.value_type(p, name).get(inp, tables, name)
+                    value = self.value_type(p, name).get(inp, tables, name, typed=self.typed)
             case "CH":
                 element = self.frames[-1].name
-                value = self.value_type(p, element).get(inp, tables, element)
+                value = self.value_type(p, element).get(inp, tables, element, typed=self.typed)
             case "NS":
                 name = QName(tables.get_uri(inp), "")
                 prefix = tables.get_ns_prefix(inp, name.uri)

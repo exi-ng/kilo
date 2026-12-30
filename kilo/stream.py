@@ -42,13 +42,13 @@ def encode_1(events, grammars=None, options=Options(), *, bare=False):
     return bytes(out.octets)
 
 
-def decode(octets, grammars=None, options=None):
+def decode(octets, grammars=None, options=None, *, typed=False):
     """The events of an EXI 1 or EXI 2 stream.
 
     An EXI 1 stream needs the grammars and options it was made with, where
-    its header does not give them.
+    its header does not give them. Set typed=True for TypedText values.
     """
-    return open_stream(octets, grammars, options)
+    return open_stream(octets, grammars, options, typed=typed)
 
 
 class _SingleDocument:
@@ -70,7 +70,7 @@ class _SingleDocument:
         return self
 
 
-def open_stream(octets, grammars=None, options=None):
+def open_stream(octets, grammars=None, options=None, *, typed=False):
     """Read exactly one document. Use StreamReader for a sequence."""
     version, sent, inp = get_header(octets)
     if version == 2:
@@ -78,7 +78,7 @@ def open_stream(octets, grammars=None, options=None):
 
         if grammars is not None or options is not None:
             raise ValueError("EXI 2 takes grammars and options from its items")
-        reader = StreamReader()
+        reader = StreamReader(typed=typed)
         docs = reader.feed(octets)
         reader.finish()
         if not docs:
@@ -97,7 +97,7 @@ def open_stream(octets, grammars=None, options=None):
     if options.byte_aligned:
         inp.align()
         inp = ByteReader(octets, inp.position)
-    return Decoder(inp, grammars, options)
+    return Decoder(inp, grammars, options, typed=typed)
 
 
 def encode_exig(grammars):
