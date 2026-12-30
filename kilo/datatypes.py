@@ -199,6 +199,10 @@ class Float(Datatype):
 
     def get(self, inp, tables, name, *, typed=False):
         mantissa, exponent = get_int(inp), get_int(inp)
+        if not self.SPECIAL <= exponent < -self.SPECIAL:
+            raise ValueError("exponent out of range")
+        if not -(1 << 63) <= mantissa < 1 << 63:
+            raise ValueError("mantissa over 64 bits")
         text = self._text(mantissa, exponent)
         return TypedText(text, "float", decimal.Decimal(text)) if typed else text
 

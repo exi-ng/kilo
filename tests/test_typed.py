@@ -1,12 +1,16 @@
 """Opt-in access to the representations carried by existing EXI streams."""
 
+import copy
 from decimal import Decimal
 from hashlib import sha256
 from pathlib import Path
+import pickle
 import unittest
 
 from kilo import (Options, StreamReader, StreamWriter, TypedText, decode, encode,
                   encode_exig, exig, open_stream, read_xml, write_xml)
+from kilo.bits import BitReader, BitWriter, ByteReader, ByteWriter
+from kilo.datatypes import Float
 from kilo.names import QName
 
 HERE = Path(__file__).parent / "exi2"
@@ -17,6 +21,42 @@ def attribute(events, name):
 
 
 class TypedValues(unittest.TestCase):
+    def test_copy_logo_fill(self):
+        fill = attribute(decode((HERE / "exi-ng.exi").read_bytes(), typed=True), "fill")
+        for result in (copy.copy(fill), copy.deepcopy(fill), pickle.loads(pickle.dumps(fill))):
+            self.assertEqual(result, fill)
+            self.assertEqual(result.kind, fill.kind)
+            prefix, color = result.parts
+            self.assertEqual(prefix.native, "#")
+            self.assertEqual((color.kind, color.selector), ("union", 0))
+            entry, = color.parts
+            self.assertEqual((entry.kind, entry.selector, entry.native),
+                             ("enumeration", 0, "1E293B"))
+
+    def test_float_wire_limits(self):
+        codec = Float()
+        low, high = -(1 << 63), (1 << 63) - 1
+        for writer, reader in ((BitWriter, BitReader), (ByteWriter, ByteReader)):
+            for typed in (False, True):
+                def read(mantissa, exponent):
+                    out = writer()
+                    codec.put(out, (mantissa, exponent), None, None)
+                    out.align()
+                    return codec.get(reader(out.octets), None, None, typed=typed)
+
+                with self.subTest(reader=reader.__name__, typed=typed):
+                    for exponent in (-16385, 16384, 10**19):
+                        with self.assertRaisesRegex(ValueError, "exponent out of range"):
+                            read(1, exponent)
+                    for mantissa in (low - 1, high + 1):
+                        with self.assertRaisesRegex(ValueError, "mantissa over 64 bits"):
+                            read(mantissa, 0)
+                    for mantissa, exponent in ((low, -16383), (high, 16383)):
+                        value = read(mantissa, exponent)
+                        self.assertEqual(Decimal(value), Decimal(mantissa).scaleb(exponent))
+                    for m, text in ((1, "INF"), (-1, "-INF"), (0, "NaN")):
+                        self.assertEqual(read(m, -16384), text)
+
     def test_existing_vectors(self):
         for file in HERE.glob("*.exi"):
             with self.subTest(file=file.name):

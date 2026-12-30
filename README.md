@@ -289,6 +289,13 @@ the stream, otherwise `None`. The encoder still selects members from XML
 text. For example, integer `+1` may decode as `1` and match an earlier
 boolean member when encoded again.
 
+Shallow copies, deep copies and pickle round trips preserve the type,
+native value, nested parts and selectors of `TypedText`.
+
+Both plain and typed readers raise `ValueError` for EXI floats with a
+mantissa outside the signed 64-bit range or a wire exponent outside
+−16384 through 16383. The exponent −16384 is reserved for infinities and NaN.
+
 ## Reusing one SVG grammar
 
 [svg.xml](kilo/grammars/svg.xml) is an optional EXIG 2 grammar for a

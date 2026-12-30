@@ -47,6 +47,10 @@ class TypedText(str):
         obj.selector = selector
         return obj
 
+    def __getnewargs_ex__(self):
+        return ((str(self), self.kind, self.native),
+                {"parts": self.parts, "selector": self.selector})
+
     def atoms(self):
         """Yield scalar values and explicit literals in document order."""
         if self.kind in ("pieces", "tokens", "list", "union"):
