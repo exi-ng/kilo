@@ -225,6 +225,29 @@ outside the learned bounds may require a different grammar in strict mode.
 Use `learn(events, typed=False)` to keep all inferred values as strings.
 These choices use existing EXIG types and can change learned grammar digests.
 
+### Reproducing the learner benchmark
+
+Use sibling checkouts of `exi-ng/exi2-testsuite` at `4247ec2` and
+`cor-dance/exi` at `0d88bf7`. Run this from Kilo at `24ad0b8` and again
+at `adc3d22`. Sizes include one inline grammar per document.
+
+```python
+from pathlib import Path
+from kilo import Options, encode, read_xml
+from kilo.learn import learn
+
+def size(path):
+    events = read_xml(path.read_bytes(), trim=True)
+    return len(encode(events, learn(events), Options(strict=True)))
+
+tiny = Path("../exi2-testsuite/data/SVGTinyCleaned")
+files = [p for p in tiny.rglob("*.svg") if p.stat().st_size <= 12000]
+assert len(files) == 90
+print(sum(map(size, files)))  # 107666 then 104250
+for logo in ("exi-ng.svg", "exi-logo.svg"):
+    print(size(Path("../exi/assets") / logo))  # 692, 1117 then 683, 1144
+```
+
 ### Sizes
 
 These historical measurements predate item framing and the EXIG 2 file header.
