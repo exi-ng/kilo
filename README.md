@@ -200,9 +200,53 @@ There is never a choice of how to take a text to pieces. A state has each fixed 
 once at most, one number type, one other type and one end, and a fixed text goes before
 a type that would take it too. A grammar that breaks this is refused.
 
-The learner takes numbers this freely only in the SVG attributes listed in
-[learn.py](kilo/learn.py). Everywhere else a number has to come back as it was spelled,
-so an id such as `p007` is safe.
+### Learning exact values
+
+The learner preserves the spelling of untyped attribute and character values
+as supplied by the XML reader. This includes SVG. For example, `width="007"`
+keeps its leading zeros and `d="M.5 1.50"` keeps both decimal spellings.
+An explicit grammar or `xsi:type` can still select a normalizing datatype.
+XML parsing and options such as `--trim` apply before learning.
+
+[learn.py](kilo/learn.py) measures encoded value bits and estimates grammar
+cost for each candidate. Alongside strings, numbers and exact pieces it tries
+
+- String enumerations for repeated values such as a palette of fill colors.
+  The learner sorts the distinct spellings and considers at most 64, with
+  at least twice as many observations as distinct values.
+- Bounded integers for a nonconstant range spanning at most 4096 possible
+  values, with both endpoints in the signed 64-bit range.
+- Numeric lists, including lists of bounded integers, for values such as
+  `viewBox="0 0 576 200"`. Each separator must be one ASCII space and each
+  number must already have the spelling the decoder will produce.
+
+A learned grammar describes the observed document. A new color or an integer
+outside the learned bounds may require a different grammar in strict mode.
+Use `learn(events, typed=False)` to keep all inferred values as strings.
+These choices use existing EXIG types and can change learned grammar digests.
+
+### Reproducing the learner benchmark
+
+Use sibling checkouts of `exi-ng/exi2-testsuite` at `4247ec2` and
+`cor-dance/exi` at `0d88bf7`. Run this from Kilo at `24ad0b8` and again
+at `adc3d22`. Sizes include one inline grammar per document.
+
+```python
+from pathlib import Path
+from kilo import Options, encode, read_xml
+from kilo.learn import learn
+
+def size(path):
+    events = read_xml(path.read_bytes(), trim=True)
+    return len(encode(events, learn(events), Options(strict=True)))
+
+tiny = Path("../exi2-testsuite/data/SVGTinyCleaned")
+files = [p for p in tiny.rglob("*.svg") if p.stat().st_size <= 12000]
+assert len(files) == 90
+print(sum(map(size, files)))  # 107666 then 104250
+for logo in ("exi-ng.svg", "exi-logo.svg"):
+    print(size(Path("../exi/assets") / logo))  # 692, 1117 then 683, 1144
+```
 
 ### Sizes
 
