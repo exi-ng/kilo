@@ -17,9 +17,17 @@ from kilo import (Options, decode, encode, encode_1, exig, read_exig,
                   read_xml, write_xml)
 from kilo.codec import EncodeError
 from kilo.datatypes import BOOLEAN, STRING
-from kilo.learn import NUMERIC, learn, uses_xsi
+from kilo.learn import learn, uses_xsi
 from kilo.names import QValue
 from kilo.pieces import Number, Pieces, PieceState, tokenize
+
+
+# Explicit fixture grammars can normalize these numeric attributes.
+NUMERIC = frozenset("""
+    cx cy d dx dy fx fy gradientTransform height offset opacity
+    patternTransform points r rx ry stroke-width transform viewBox width
+    x x1 x2 y y1 y2
+""".split())
 
 
 def cases(directory):
@@ -52,7 +60,7 @@ def grammar(directory, name):
     return exig.grammars(read_xml(octets, trim=True))
 
 
-def content(events):
+def content(events, *, exact=False):
     """Events as far as every stream keeps them: no prefixes, attributes in
     any order, and numbers by value where that is all that is promised."""
     kept, tag = [], []
@@ -61,7 +69,7 @@ def content(events):
             value = e.value
             if isinstance(value, QValue):
                 value = value.name
-            elif e.name.local in NUMERIC:
+            elif not exact and e.name.local in NUMERIC:
                 value = tokenize(value, False)
             tag.append((e.name, value))
         elif e.kind != "NS" and (e.kind, e.value) != ("CH", ""):
@@ -118,7 +126,8 @@ class Exi2(unittest.TestCase):
                     events = read_xml((HERE / "exi1" / source).read_bytes())
                     octets = encode(events, learn(events, typed=typed),
                                     Options(strict=not uses_xsi(events)))
-                    self.assertEqual(content(decode(octets)), content(events))
+                    self.assertEqual(content(decode(octets), exact=True),
+                                     content(events, exact=True))
 
     def test_exig_bootstrap_describes_itself(self):
         zero = exig.shipped("exig-2")

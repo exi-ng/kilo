@@ -3,13 +3,24 @@
 This tracks experimental Kilo wire decisions for other implementations.
 Entries describe Kilo's proposals, which may change before standardization.
 
-## Unreleased — delimited typed tokens, revision 1
+## Unreleased — one EXIG 2 bootstrap (breaking draft change)
 
-Use `urn:exig:draft-2:tokens-1` as the grammar file schema ID when any
-`pieces` declaration has a `tokens` attribute, even if explicitly false.
-This takes precedence over the union ID. The [schema](schemas/exig-2-tokens.xsd)
-and [bootstrap](kilo/grammars/exig-2-tokens.xml) include ordered unions.
-Omit the attribute to keep the previous bootstrap. Framing is unchanged.
+Every EXIG 2 file now uses the [same schema](schemas/exig-2.xsd) and
+[bootstrap grammar](kilo/grammars/exig-2.xml). The grammar file remains
+a strict bit-packed EXI 1 document with schema ID `urn:exig:draft-2`.
+The XML namespace is unchanged. The experimental `:union-1` and `:tokens-1`
+IDs are retired and rejected. EXIG 1 and EXI 2 stream framing are unchanged.
+
+**Regenerate EXIG 2 files, inline grammar items, digests and caches from
+source.** The old base draft used the same ID with different event codes,
+so the header alone cannot distinguish old base files. Upgrade both ends
+together. All current [EXI 2 vectors](tests/exi2/cases.tsv) were regenerated.
+
+### Delimited typed tokens
+
+Omit `tokens` for ordinary pieces. Explicit false (including `0`) is invalid.
+Every state in either mode must have a path to an end. This rejects
+nonterminating zero-bit loops before decoding.
 
 For `tokens="true"` start at state zero and follow these rules.
 
@@ -20,8 +31,10 @@ For `tokens="true"` start at state zero and follow these rules.
    of any following literal. If none occurs, consume the remaining input.
    Parse the whole field with the referenced simple type. With `exact="true"`
    reject a field whose selected representation decodes to a different
-   spelling. No retries with a later union member.
-3. At a delimiter state take the first matching literal in declaration order.
+   spelling. In both modes reject a field whose decoded value is empty
+   or contains any literal from its following state. No retries with a
+   later union member.
+3. At a delimiter state take the longest matching literal.
    End only at input exhaustion with an end production. There is no escaping
    or backtracking. A missing transition fails the typed production.
 4. Write the ordinary zero-based piece selector in declaration order, then
@@ -33,27 +46,23 @@ For `tokens="true"` start at state zero and follow these rules.
 The [EXI-NG logo](tests/exi2/exi-ng.svg) comes from `exi/assets/exi-ng.svg`.
 The [example grammar](tests/exi2/exi-ng.grammar.xml) and
 [strict stream](tests/exi2/exi-ng.exi) retain indentation and omit comments.
-The complete 765-byte stream has SHA-256
-`cd294ec6b90aeb8ae6c279c4083d5d4d51900a09542544319c37dfe895e094f1`.
+The complete 756-byte stream has SHA-256
+`aa133a55febc5db6fd33964dbb461920c606c2a7c27eb14b89ccc870482fc814`.
 
-## Unreleased — ordered EXIG 2 unions, revision 1
+### Ordered unions
 
-### Grammar dispatch
-
-- Keep the EXI 2 stream header, framing, grammar numbering, per-document
-  options and digest calculation unchanged. There is no stream cookie.
-- Read the EXI 1 envelope of the grammar file. When its schema ID is
-  `urn:exig:draft-2:union-1`, use the [union bootstrap](kilo/grammars/exig-2-union.xml)
-  compiled from [the extended schema](schemas/exig-2-union.xsd). The EXIG XML
-  element namespace remains `urn:exig:draft-2`.
-- In the absence of the tokens extension, use that ID for any union, including an
-  unused union. Keep the original `urn:exig:draft-2` bootstrap and existing
-  bytes for ordinary EXIG 2 files. EXIG 1 is unchanged. Implementations
-  lacking this extension should report an unsupported grammar.
 - In `simpleTypes`, a `union` contains one or more `member` children. Each
   required `type` attribute is a zero-based simple type reference in this
   grammar, including built-ins when enabled. Preserve order and nesting.
   Forward references are allowed. Reject cycles and out-of-range references.
+
+### Kilo reader limits
+
+Kilo rejects paths deeper than 64 declared simple types (built-ins count
+as zero) and more than 4096 expanded union member references per simple
+type. Repeated references count separately, including through lists,
+enumerations and pieces. These local limits do not change the wire format.
+Unknown `urn:exig:` schema IDs raise `Unsupported` before body decoding.
 
 ### Value encoding
 
@@ -84,10 +93,10 @@ The complete 765-byte stream has SHA-256
 The ordered members are integer, boolean and string. In `<v x="1">true</v>`
 the attribute uses selector `00` followed by integer 1. The text uses
 selector `01` followed by boolean bit `1`. Selector `10` identifies string
-and `11` is invalid. The stream is 60 bytes. Its SHA-256 is
-`e7e3724f57b17597b410549387aff99e4b4f58175e3e924331a243be8b37ee8f`.
+and `11` is invalid. The stream is 52 bytes. Its SHA-256 is
+`153ab3b32b3dcd927f85195892a155309525ddf8616b23a26f9e49825271de0d`.
 
 Run `python3 -m unittest discover tests -p test_union.py` for selection,
 alignment, lexical mode, nested types and invalid cases. The existing
 [octet suite](tests/exi2/cases.tsv) includes this vector alongside the
-unchanged non-union vectors.
+other updated vectors.

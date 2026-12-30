@@ -121,8 +121,23 @@ class Pieces(Datatype):
     def __init__(self, states, exact):
         self.states = states
         self.exact = exact
+        # Every path through a cycle needs a choice to leave it. Otherwise
+        # even a zero-bit production could keep a decoder busy forever.
+        incoming = {state: [] for state in states}
+        ends = set()
         for state in states:
             state.check()
+            for what, to in state.productions:
+                if what is None:
+                    ends.add(state)
+                    continue
+                incoming[to].append(state)
+        while ends:
+            for previous in incoming.pop(ends.pop()):
+                if previous in incoming:
+                    ends.add(previous)
+        if incoming or not states:
+            raise ValueError("piece state without a path to end")
 
     def parse(self, text):
         """The pieces of `text`: for each, its place in its state, how many
@@ -175,28 +190,14 @@ class Tokens(Pieces):
 
     def __init__(self, states, exact):
         super().__init__(states, exact)
-        # Every path through a cycle needs a choice to leave it. Otherwise
-        # even a zero-bit production could keep a decoder busy forever.
-        incoming = {state: [] for state in states}
-        ends = set()
         for state in states:
             for what, to in state.productions:
-                if what is None:
-                    ends.add(state)
-                    continue
                 if what == "":
                     raise ValueError("empty token delimiter")
                 if isinstance(what, Datatype):
                     if len(state.productions) != 1 or any(
                             isinstance(t, Datatype) for t, _ in to.productions):
                         raise ValueError("typed fields need separate delimiter states")
-                incoming[to].append(state)
-        while ends:
-            for previous in incoming.pop(ends.pop()):
-                if previous in incoming:
-                    ends.add(previous)
-        if incoming or not states:
-            raise ValueError("token state without a path to end")
 
     def parse(self, text):
         state = self.states[0]
@@ -214,30 +215,33 @@ class Tokens(Pieces):
                     raise ValueError("empty typed field")
                 raw = text[pos:stop]
                 parsed = field.parse(raw)
-                if self.exact:
-                    # Test the member's actual spelling without changing
-                    # either side's string tables.
-                    out = BitWriter()
-                    field.put(out, parsed, Tables(), None)
-                    out.align()
-                    if field.get(BitReader(out.octets), Tables(), None) != raw:
-                        raise ValueError("typed field changes spelling")
+                # Normalization must not erase a field or introduce a separator.
+                out = BitWriter()
+                field.put(out, parsed, Tables(), None)
+                out.align()
+                decoded = field.get(BitReader(out.octets), Tables(), None)
+                if self.exact and decoded != raw:
+                    raise ValueError("typed field changes spelling")
+                if not decoded or any(t in decoded for t, _ in following.productions
+                                      if t is not None):
+                    raise ValueError("typed field changes token boundaries")
                 pieces.append((0, 1, field, parsed))
                 pos, state = stop, following
                 continue
 
-            for index, (literal, following) in enumerate(choices):
-                if literal is None:
-                    if pos == len(text):
-                        pieces.append((index, len(choices), None, None))
-                        return pieces
-                elif text.startswith(literal, pos):
-                    pieces.append((index, len(choices), None, literal))
-                    pos += len(literal)
-                    state = following
-                    break
-            else:
+            # Keep wire indices in declaration order even for shared prefixes.
+            matches = ((len(t), i) for i, (t, _) in enumerate(choices)
+                       if t is not None and text.startswith(t, pos))
+            if pos == len(text):
+                index = state.place(None)
+                pieces.append((index, len(choices), None, None))
+                return pieces
+            _, index = max(matches, default=(0, None))
+            if index is None:
                 raise ValueError("expected a token delimiter or end")
+            literal, state = choices[index]
+            pieces.append((index, len(choices), None, literal))
+            pos += len(literal)
 
     def get(self, inp, tables, name):
         return "".join(value for value, _ in self.read(inp, tables, name))

@@ -13,12 +13,12 @@ from kilo.stream import get_header
 FIXTURES = Path(__file__).parent / "exi2"
 
 
-def grammar(states, exact=True):
+def grammar(states, exact=True, mode='tokens="true"'):
     return exig.grammars(read_xml(f'''
         <grammars xmlns="urn:exig:draft-2" builtinTypes="true">
           <strings><uri value=""><local>v</local></uri></strings>
           <simpleTypes>
-            <pieces tokens="true" exact="{str(exact).lower()}">{states}</pieces>
+            <pieces {mode} exact="{str(exact).lower()}">{states}</pieces>
             <list itemType="30"/>
           </simpleTypes>
           <elementSets/><attributes/>
@@ -40,7 +40,7 @@ class Tokens(unittest.TestCase):
         raw = (FIXTURES / "exi-ng.grammar.xml").read_bytes()
         g = exig.grammars(read_xml(raw, trim=True))
         data = encode_exig(g)
-        self.assertEqual(get_header(data)[1].grammar_id, exig.TOKENS_ID)
+        self.assertEqual(get_header(data)[1].grammar_id, exig.DRAFT_2)
         self.assertEqual(encode_exig(read_exig(data)), data)
         svg = (FIXTURES / "exi-ng.svg").read_bytes()
         for aligned in (False, True):
@@ -68,6 +68,39 @@ class Tokens(unittest.TestCase):
         xml = "<v>red;blue, red;blue</v>"
         data = encode(read_xml(xml), g, Options(strict=True))
         self.assertEqual(write_xml(decode(data)).strip(), xml)
+
+    def test_unstable_fields(self):
+        decimal = '''<state><piece type="19" next="1"/></state>
+            <state><text next="2">.</text></state>
+            <state><piece type="39" next="3"/></state>
+            <state><end/></state>'''
+        numbers = '''<state><piece type="47" next="1"/></state>
+            <state><text next="0">,</text><end/></state>'''
+        for states, text in ((decimal, "5.x"), (numbers, "1, ,2")):
+            g = grammar(states, exact=False)
+            with self.subTest(text=text), self.assertRaises(EncodeError):
+                encode(read_xml(f"<v>{text}</v>"), g, Options(strict=True))
+
+    def test_longest_literal_keeps_wire_index(self):
+        for words in (("a", "ab"), ("ab", "a")):
+            choices = "".join(f'<text next="1">{word}</text>' for word in words)
+            g = grammar(f"<state>{choices}</state><state><end/></state>")
+            field = g.elements[0].type.content.productions[0].type
+            self.assertEqual(field.parse("ab")[0][0], words.index("ab"))
+            data = encode(read_xml("<v>ab</v>"), g, Options(strict=True))
+            self.assertEqual(write_xml(decode(data)).strip(), "<v>ab</v>")
+
+    def test_ordinary_pieces_require_reachable_end(self):
+        for states in ('<state><text>x</text></state>',
+                       '<state><text next="1">x</text><end/></state>'
+                       '<state><text>y</text></state>'):
+            with self.assertRaisesRegex(ValueError, "path to end"):
+                grammar(states, mode="")
+
+    def test_false_tokens_must_be_omitted(self):
+        for value in ("false", "0"):
+            with self.assertRaisesRegex(ValueError, "omit tokens"):
+                grammar("<state><end/></state>", mode=f'tokens="{value}"')
 
     def test_invalid_states(self):
         for states in ('<state><text>x</text></state>',

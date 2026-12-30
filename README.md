@@ -167,7 +167,7 @@ grammars and `info` reports grammar sizes and per-document options.
 `StreamWriter.grammar` accepts either .exig bytes or a grammar object such as
 the result of `learn(events)`. For objects, `encode_exig(grammar)` produces
 the exact file bytes used inline or hashed for a digest. Kilo writes EXIG 2
-as a strict bit-packed EXI 1 document. Without extensions the `schemaId` is
+as a strict bit-packed EXI 1 document. Every EXIG 2 file uses the same `schemaId`,
 `urn:exig:draft-2`. This experimental convention selects the built-in
 [EXIG 2 grammar](kilo/grammars/exig-2.xml) independently of application
 document options. The bootstrap grammar takes no stream number. Existing
@@ -201,9 +201,9 @@ a value outside all members fails. An explicit string member provides a
 fallback. With `Options(lexical_values=True)`, Kilo preserves the original
 spelling using its ordinary lexical string path, bypassing member selection.
 
-Union-bearing files without token mode use the experimental `urn:exig:draft-2:union-1` schema ID.
-Only use them with peers supporting this bootstrap. See the
-[parser changelog](CHANGELOG.md) for wire details and test vectors.
+The consolidated draft changes EXIG 2 grammar bytes and digests. Rebuild
+old files and caches before exchanging streams. See the
+[parser changelog](CHANGELOG.md) for migration details and test vectors.
 
 ## Typed text
 
@@ -231,9 +231,53 @@ There is never a choice of how to take a text to pieces. A state has each fixed 
 once at most, one number type, one other type and one end, and a fixed text goes before
 a type that would take it too. A grammar that breaks this is refused.
 
-The learner takes numbers this freely only in the SVG attributes listed in
-[learn.py](kilo/learn.py). Everywhere else a number has to come back as it was spelled,
-so an id such as `p007` is safe.
+### Learning exact values
+
+The learner preserves the spelling of untyped attribute and character values
+as supplied by the XML reader. This includes SVG. For example, `width="007"`
+keeps its leading zeros and `d="M.5 1.50"` keeps both decimal spellings.
+An explicit grammar or `xsi:type` can still select a normalizing datatype.
+XML parsing and options such as `--trim` apply before learning.
+
+[learn.py](kilo/learn.py) measures encoded value bits and estimates grammar
+cost for each candidate. Alongside strings, numbers and exact pieces it tries
+
+- String enumerations for repeated values such as a palette of fill colors.
+  The learner sorts the distinct spellings and considers at most 64, with
+  at least twice as many observations as distinct values.
+- Bounded integers for a nonconstant range spanning at most 4096 possible
+  values, with both endpoints in the signed 64-bit range.
+- Numeric lists, including lists of bounded integers, for values such as
+  `viewBox="0 0 576 200"`. Each separator must be one ASCII space and each
+  number must already have the spelling the decoder will produce.
+
+A learned grammar describes the observed document. A new color or an integer
+outside the learned bounds may require a different grammar in strict mode.
+Use `learn(events, typed=False)` to keep all inferred values as strings.
+These choices use existing EXIG types and can change learned grammar digests.
+
+### Reproducing the learner benchmark
+
+Use sibling checkouts of `exi-ng/exi2-testsuite` at `4247ec2` and
+`cor-dance/exi` at `0d88bf7`. Run this from Kilo at `24ad0b8` and again
+at `adc3d22`. Sizes include one inline grammar per document.
+
+```python
+from pathlib import Path
+from kilo import Options, encode, read_xml
+from kilo.learn import learn
+
+def size(path):
+    events = read_xml(path.read_bytes(), trim=True)
+    return len(encode(events, learn(events), Options(strict=True)))
+
+tiny = Path("../exi2-testsuite/data/SVGTinyCleaned")
+files = [p for p in tiny.rglob("*.svg") if p.stat().st_size <= 12000]
+assert len(files) == 90
+print(sum(map(size, files)))  # 107666 then 104250
+for logo in ("exi-ng.svg", "exi-logo.svg"):
+    print(size(Path("../exi/assets") / logo))  # 692, 1117 then 683, 1144
+```
 
 ### Delimited typed tokens
 
@@ -249,16 +293,23 @@ value (built-in 28). The hash costs no bits.
 </pieces>
 ```
 
-A field consumes text up to the first literal of the following state or the
-end of input. Write every separator explicitly, including spaces. Use a union
-for alternative types in one field. With `exact="true"` the spelling must
-survive encoding and decoding, so lowercase hex needs a string alternative
-at the whole-value level or a different grammar.
+Omit `tokens` for ordinary pieces. Explicit false is invalid. All piece
+states must have a path to an end, including ordinary numeric pieces.
+
+In token mode, a field runs up to the earliest following delimiter or the
+end of input. At the same position the longest matching literal wins.
+Write every separator explicitly, including spaces. Use a union for
+alternative types in one field. Even when normalization is allowed, a
+decoded field must be nonempty and contain no following delimiter.
+With `exact="true"` the spelling must survive encoding and decoding.
 
 The [EXI-NG logo example](tests/exi2/exi-ng.grammar.xml) uses bounded integers
 for coordinate pairs and translation, and a palette with hexBinary fallback
-for colors. The [parser changelog](CHANGELOG.md) specifies the extended
-bootstrap. Existing numeric pieces and inferred grammars keep their behavior.
+for colors. This example demonstrates typed fields. With indentation kept,
+comments omitted and strict encoding, it costs 756 bytes versus 737 with
+the learner. The inline grammar accounts for 428 versus 414 bytes.
+Sharing a grammar amortizes that cost, but the remaining bytes are also
+slightly larger here (328 versus 323).
 
 ### Sizes
 
