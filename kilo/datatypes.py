@@ -365,6 +365,35 @@ class DateTime(Datatype):
         return text
 
 
+class Union(Datatype):
+    """EXIG 2 ordered choice. Only the selected member touches the tables."""
+
+    def __init__(self, members):
+        self.members = tuple(members)
+        if not self.members:
+            raise ValueError("empty union")
+        self.width = width(len(self.members))
+
+    def parse(self, text):
+        for index, member in enumerate(self.members):
+            try:
+                return index, member.parse(text)
+            except ValueError:
+                continue
+        raise ValueError("no union member accepts this value")
+
+    def put(self, out, value, tables, name):
+        index, parsed = value
+        out.bits(index, self.width)
+        self.members[index].put(out, parsed, tables, name)
+
+    def get(self, inp, tables, name):
+        index = inp.bits(self.width)
+        if index >= len(self.members):
+            raise ValueError("unused union selector")
+        return self.members[index].get(inp, tables, name)
+
+
 class List(Datatype):
     def __init__(self, item):
         self.item = item

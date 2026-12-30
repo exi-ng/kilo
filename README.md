@@ -167,16 +167,47 @@ grammars and `info` reports grammar sizes and per-document options.
 `StreamWriter.grammar` accepts either .exig bytes or a grammar object such as
 the result of `learn(events)`. For objects, `encode_exig(grammar)` produces
 the exact file bytes used inline or hashed for a digest. Kilo writes EXIG 2
-as a strict bit-packed EXI 1 document with `schemaId` equal to
+as a strict bit-packed EXI 1 document. Without unions the `schemaId` is
 `urn:exig:draft-2`. This experimental convention selects the built-in
 [EXIG 2 grammar](kilo/grammars/exig-2.xml) independently of application
 document options. The bootstrap grammar takes no stream number. Existing
 EXIG 1 files remain usable. The EXI 1 header inside a grammar file belongs
 to that file alone.
 
+## Ordered unions
+
+An explicit EXIG 2 grammar can give a single attribute or character value
+several possible representations. With built-in types enabled, this example
+tries integer, boolean and string in order.
+
+```xml
+<union>
+  <member type="30"/>
+  <member type="15"/>
+  <member type="39"/>
+</union>
+```
+
+Place the union in `simpleTypes` and use its simple type number as usual.
+See the [complete example](tests/exi2/union.grammar.xml). The learner does
+not infer unions. The writer takes the first member whose EXIG parser
+accepts the entire input. Thus `1` uses integer, `true` uses boolean and
+`blue` uses string. Putting boolean first would decode `1` as `true`.
+A string member placed first takes every ordinary text value.
+
+Members use Kilo's existing datatype parsers. These implement EXIG
+representations and do not validate every XSD facet. In strict typed mode
+a value outside all members fails. An explicit string member provides a
+fallback. With `Options(lexical_values=True)`, Kilo preserves the original
+spelling using its ordinary lexical string path, bypassing member selection.
+
+Union-bearing files use the experimental `urn:exig:draft-2:union-1` schema ID.
+Only use them with peers supporting this bootstrap. See the
+[parser changelog](CHANGELOG.md) for wire details and test vectors.
+
 ## Typed text
 
-EXIG 2 adds two simple types to EXIG 1:
+EXIG 2 adds two simple types for typed text:
 
 - **`number`**: a sign, how many decimal places, and all the digits as one Unsigned
   Integer. `2105.42` is 210542 with 2 places.
