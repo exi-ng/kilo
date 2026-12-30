@@ -3,20 +3,63 @@
 This tracks experimental Kilo wire decisions for other implementations.
 Entries describe Kilo's proposals, which may change before standardization.
 
-## Unreleased — ordered EXIG 2 unions, revision 1
+## Unreleased — one EXIG 2 bootstrap (breaking draft change)
 
-### Grammar dispatch
+Every EXIG 2 file now uses the [same schema](schemas/exig-2.xsd) and
+[bootstrap grammar](kilo/grammars/exig-2.xml). The grammar file remains
+a strict bit-packed EXI 1 document. Its binary schema ID is now
+`urn:exig:draft-3`. The XML namespace stays `urn:exig:draft-2`.
 
-- Keep the EXI 2 stream header, framing, grammar numbering, per-document
-  options and digest calculation unchanged. There is no stream cookie.
-- Read the EXI 1 envelope of the grammar file. When its schema ID is
-  `urn:exig:draft-2:union-1`, use the [union bootstrap](kilo/grammars/exig-2-union.xml)
-  compiled from [the extended schema](schemas/exig-2-union.xsd). The EXIG XML
-  element namespace remains `urn:exig:draft-2`.
-- Use that ID exactly when at least one union is declared, including an
-  unused union. Keep the original `urn:exig:draft-2` bootstrap and existing
-  bytes for ordinary EXIG 2 files. EXIG 1 is unchanged. Implementations
-  lacking this extension should report an unsupported grammar.
+Reject the old binary IDs `urn:exig:draft-2`, `urn:exig:draft-2:union-1`
+and `urn:exig:draft-2:tokens-1` before decoding the body. The old base
+draft and the consolidated grammar use different event codes. Changing
+only the header of an old file is unsafe.
+
+**Regenerate EXIG 2 files, inline grammar items, digests and caches from
+source.** All six [EXI 2 vectors](tests/exi2/cases.tsv) were regenerated.
+EXIG 1 and EXI 2 stream framing are unchanged.
+
+### Delimited typed tokens
+
+Omit `tokens` for ordinary pieces. Explicit false (including `0`) is invalid.
+Every state in either mode must have a path to an end. This rejects
+nonterminating zero-bit loops before decoding.
+
+For `tokens="true"` start at state zero and follow these rules.
+
+1. A field state contains one `piece` and nothing else. It leads to a
+   delimiter state. Delimiter states contain distinct nonempty `text`
+   literals and at most one `end`. Every state must have a path to an end.
+2. Consume the nonempty field up to, but excluding, the earliest occurrence
+   of any following literal. If none occurs, consume the remaining input.
+   Parse the whole field with the referenced simple type. With `exact="true"`
+   reject a field whose selected representation decodes to a different
+   spelling. In both modes reject a field whose decoded value is empty
+   or contains any literal from its following state. No retries with a
+   later union member.
+3. At a delimiter state take the longest matching literal.
+   End only at input exhaustion with an end production. There is no escaping
+   or backtracking. A missing transition fails the typed production.
+4. Concatenate the decoded fields and literals. If the resulting text
+   differs from the input, apply steps 1–3 once more to that complete text.
+   Reject the original value if the second pass fails or produces different
+   text. For example, decimal `5` followed by delimiter `00` and string `x`
+   renders as `5.000x`. The next pass would render `5.0000x`, so reject
+   `500x`. The check must leave the stream string tables untouched.
+5. Write the ordinary zero-based piece selector in declaration order, then
+   the existing datatype payload for a field. A field selector costs zero
+   bits. Literals and end have no payload. Reject unused selector codes.
+   Concatenate decoded values and literals directly, without implicit spaces.
+   Lexical preservation still encodes the whole value as a string.
+
+The [EXI-NG logo](tests/exi2/exi-ng.svg) comes from `exi/assets/exi-ng.svg`.
+The [example grammar](tests/exi2/exi-ng.grammar.xml) and
+[strict stream](tests/exi2/exi-ng.exi) retain indentation and omit comments.
+The complete 756-byte stream has SHA-256
+`55db22ef6a65670025ea74976821502b25b2b694182c5815c7e164cf435a13b3`.
+
+### Ordered unions
+
 - In `simpleTypes`, a `union` contains one or more `member` children. Each
   required `type` attribute is a zero-based simple type reference in this
   grammar, including built-ins when enabled. Preserve order and nesting.
@@ -59,10 +102,10 @@ Unknown `urn:exig:` schema IDs raise `Unsupported` before body decoding.
 The ordered members are integer, boolean and string. In `<v x="1">true</v>`
 the attribute uses selector `00` followed by integer 1. The text uses
 selector `01` followed by boolean bit `1`. Selector `10` identifies string
-and `11` is invalid. The stream is 60 bytes. Its SHA-256 is
-`e7e3724f57b17597b410549387aff99e4b4f58175e3e924331a243be8b37ee8f`.
+and `11` is invalid. The stream is 52 bytes. Its SHA-256 is
+`a438ebced5b87b56712b8ddb1cfbd81c373c57a6bec34b62e381a6e5cc4399da`.
 
 Run `python3 -m unittest discover tests -p test_union.py` for selection,
 alignment, lexical mode, nested types and invalid cases. The existing
 [octet suite](tests/exi2/cases.tsv) includes this vector alongside the
-unchanged non-union vectors.
+other updated vectors.

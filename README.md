@@ -167,8 +167,8 @@ grammars and `info` reports grammar sizes and per-document options.
 `StreamWriter.grammar` accepts either .exig bytes or a grammar object such as
 the result of `learn(events)`. For objects, `encode_exig(grammar)` produces
 the exact file bytes used inline or hashed for a digest. Kilo writes EXIG 2
-as a strict bit-packed EXI 1 document. Without unions the `schemaId` is
-`urn:exig:draft-2`. This experimental convention selects the built-in
+as a strict bit-packed EXI 1 document. Every EXIG 2 file uses the same `schemaId`,
+`urn:exig:draft-3`. The XML namespace stays `urn:exig:draft-2`. The ID selects the built-in
 [EXIG 2 grammar](kilo/grammars/exig-2.xml) independently of application
 document options. The bootstrap grammar takes no stream number. Existing
 EXIG 1 files remain usable. The EXI 1 header inside a grammar file belongs
@@ -201,9 +201,9 @@ a value outside all members fails. An explicit string member provides a
 fallback. With `Options(lexical_values=True)`, Kilo preserves the original
 spelling using its ordinary lexical string path, bypassing member selection.
 
-Union-bearing files use the experimental `urn:exig:draft-2:union-1` schema ID.
-Only use them with peers supporting this bootstrap. See the
-[parser changelog](CHANGELOG.md) for wire details and test vectors.
+The consolidated draft changes EXIG 2 grammar bytes and digests. Rebuild
+old files and caches before exchanging streams. See the
+[parser changelog](CHANGELOG.md) for migration details and test vectors.
 
 ## Typed text
 
@@ -278,6 +278,40 @@ print(sum(map(size, files)))  # 107666 then 104250
 for logo in ("exi-ng.svg", "exi-logo.svg"):
     print(size(Path("../exi/assets") / logo))  # 692, 1117 then 683, 1144
 ```
+
+### Delimited typed tokens
+
+Use `tokens="true"` on an explicit pieces grammar when a field needs its own
+datatype. This example represents `#1E293B` as a fixed hash and a hexBinary
+value (built-in 28). The hash costs no bits.
+
+```xml
+<pieces tokens="true" exact="true">
+  <state><text next="1">#</text></state>
+  <state><piece type="28" next="2"/></state>
+  <state><end/></state>
+</pieces>
+```
+
+Omit `tokens` for ordinary pieces. Explicit false is invalid. All piece
+states must have a path to an end, including ordinary numeric pieces.
+
+In token mode, a field runs up to the earliest following delimiter or the
+end of input. At the same position the longest matching literal wins.
+Write every separator explicitly, including spaces. Use a union for
+alternative types in one field. Even when normalization is allowed, a
+decoded field must be nonempty and contain no following delimiter.
+The complete decoded value must also stay unchanged when parsed and
+decoded again. This catches separators formed across field boundaries.
+With `exact="true"` the spelling must survive encoding and decoding.
+
+The [EXI-NG logo example](tests/exi2/exi-ng.grammar.xml) uses bounded integers
+for coordinate pairs and translation, and a palette with hexBinary fallback
+for colors. This example demonstrates typed fields. With indentation kept,
+comments omitted and strict encoding, it costs 756 bytes versus 737 with
+the learner. The inline grammar accounts for 428 versus 414 bytes.
+Sharing a grammar amortizes that cost, but the remaining bytes are also
+slightly larger here (328 versus 323).
 
 ### Sizes
 

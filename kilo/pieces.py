@@ -18,9 +18,10 @@ there is one way at most to take a text to pieces, and no need to search.
 import re
 from dataclasses import dataclass, field
 
-from .bits import width
+from .bits import BitReader, BitWriter, width
 from .datatypes import Datatype, Decimal
 from .names import SPACE
+from .tables import Tables
 
 NUMBER = re.compile(r"[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
 
@@ -120,8 +121,23 @@ class Pieces(Datatype):
     def __init__(self, states, exact):
         self.states = states
         self.exact = exact
+        # Every path through a cycle needs a choice to leave it. Otherwise
+        # even a zero-bit production could keep a decoder busy forever.
+        incoming = {state: [] for state in states}
+        ends = set()
         for state in states:
             state.check()
+            for what, to in state.productions:
+                if what is None:
+                    ends.add(state)
+                    continue
+                incoming[to].append(state)
+        while ends:
+            for previous in incoming.pop(ends.pop()):
+                if previous in incoming:
+                    ends.add(previous)
+        if incoming or not states:
+            raise ValueError("piece state without a path to end")
 
     def parse(self, text):
         """The pieces of `text`: for each, its place in its state, how many
@@ -157,13 +173,88 @@ class Pieces(Datatype):
         state = self.states[0]
         while True:
             productions = state.productions
-            what, state = productions[inp.bits(width(len(productions)))]
+            index = inp.bits(width(len(productions)))
+            if index >= len(productions):
+                raise ValueError("unused piece selector")
+            what, state = productions[index]
             if what is None:
                 return
             if isinstance(what, str):
                 yield what, False
             else:
                 yield what.get(inp, tables, name), isinstance(what, Number)
+
+
+class Tokens(Pieces):
+    """Explicit literals delimit whole values of any EXIG simple type."""
+
+    def __init__(self, states, exact):
+        super().__init__(states, exact)
+        for state in states:
+            for what, to in state.productions:
+                if what == "":
+                    raise ValueError("empty token delimiter")
+                if isinstance(what, Datatype):
+                    if len(state.productions) != 1 or any(
+                            isinstance(t, Datatype) for t, _ in to.productions):
+                        raise ValueError("typed fields need separate delimiter states")
+
+    def parse(self, text):
+        pieces, decoded = self._split(text)
+        # Normalization can form a delimiter across a field boundary.
+        if decoded != text and self._split(decoded)[1] != decoded:
+            raise ValueError("unstable token spelling")
+        return pieces
+
+    def _split(self, text):
+        state = self.states[0]
+        pieces = []
+        rendered = []
+        pos = 0
+        while True:
+            choices = state.productions
+            field, following = choices[0]
+            if isinstance(field, Datatype):
+                # Consume a nonempty field up to the earliest delimiter.
+                stops = (text.find(t, pos) for t, _ in following.productions
+                         if t is not None)
+                stop = min((i for i in stops if i >= 0), default=len(text))
+                if stop == pos:
+                    raise ValueError("empty typed field")
+                raw = text[pos:stop]
+                parsed = field.parse(raw)
+                # Normalization must not erase a field or introduce a separator.
+                out = BitWriter()
+                field.put(out, parsed, Tables(), None)
+                out.align()
+                decoded = field.get(BitReader(out.octets), Tables(), None)
+                if self.exact and decoded != raw:
+                    raise ValueError("typed field changes spelling")
+                if not decoded or any(t in decoded for t, _ in following.productions
+                                      if t is not None):
+                    raise ValueError("typed field changes token boundaries")
+                rendered.append(decoded)
+                pieces.append((0, 1, field, parsed))
+                pos, state = stop, following
+                continue
+
+            # Keep wire indices in declaration order even for shared prefixes.
+            matches = ((len(t), i) for i, (t, _) in enumerate(choices)
+                       if t is not None and text.startswith(t, pos))
+            if pos == len(text):
+                index = state.place(None)
+                pieces.append((index, len(choices), None, None))
+                return pieces, "".join(rendered)
+            _, index = max(matches, default=(0, None))
+            if index is None:
+                raise ValueError("expected a token delimiter or end")
+            literal, state = choices[index]
+            rendered.append(literal)
+            pieces.append((index, len(choices), None, literal))
+            pos += len(literal)
+
+    def get(self, inp, tables, name):
+        return "".join(value for value, _ in self.read(inp, tables, name))
 
 
 def goes_without_saying(tokens, i):

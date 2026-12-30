@@ -1,0 +1,182 @@
+<grammars xmlns="urn:exig:draft-2" builtinTypes="true">
+  <strings>
+    <uri value="">
+      <local>aria-labelledby</local>
+      <local>fill</local>
+      <local>font-family</local>
+      <local>font-size</local>
+      <local>font-weight</local>
+      <local>height</local>
+      <local>id</local>
+      <local>letter-spacing</local>
+      <local>points</local>
+      <local>role</local>
+      <local>transform</local>
+      <local>viewBox</local>
+      <local>width</local>
+      <local>x</local>
+      <local>y</local>
+    </uri>
+    <uri value="http://www.w3.org/2000/svg">
+      <local>g</local>
+      <local>polygon</local>
+      <local>svg</local>
+      <local>text</local>
+      <local>title</local>
+      <local>tspan</local>
+    </uri>
+  </strings>
+  <simpleTypes>
+    <boundedInteger minInclusive="0" maxInclusive="162" />
+    <pieces tokens="true" exact="true">
+      <state>
+        <piece type="46" next="1" />
+      </state>
+      <state>
+        <text next="2">,</text>
+      </state>
+      <state>
+        <piece type="46" next="3" />
+      </state>
+      <state>
+        <text next="0"> </text>
+        <end />
+      </state>
+    </pieces>
+    <pieces tokens="true" exact="true">
+      <state>
+        <text next="1">translate(</text>
+      </state>
+      <state>
+        <piece type="46" next="2" />
+      </state>
+      <state>
+        <text next="3">, </text>
+      </state>
+      <state>
+        <piece type="46" next="4" />
+      </state>
+      <state>
+        <text next="5">)</text>
+      </state>
+      <state>
+        <end />
+      </state>
+    </pieces>
+    <enumeration base="39">
+      <value>1E293B</value>
+      <value>0D9488</value>
+      <value>0284C7</value>
+    </enumeration>
+    <union>
+      <member type="49" />
+      <member type="28" />
+    </union>
+    <pieces tokens="true" exact="true">
+      <state>
+        <text next="1">#</text>
+      </state>
+      <state>
+        <piece type="50" next="2" />
+      </state>
+      <state>
+        <end />
+      </state>
+    </pieces>
+  </simpleTypes>
+  <elementSets />
+  <attributes>
+    <attribute uri="0" local="0" type="39" required="true" />
+    <attribute uri="0" local="1" type="51" required="true" />
+    <attribute uri="0" local="2" type="39" required="true" />
+    <attribute uri="0" local="3" type="39" required="true" />
+    <attribute uri="0" local="4" type="39" required="true" />
+    <attribute uri="0" local="5" type="39" required="true" />
+    <attribute uri="0" local="6" type="39" required="true" />
+    <attribute uri="0" local="7" type="39" required="true" />
+    <attribute uri="0" local="8" type="47" required="true" />
+    <attribute uri="0" local="9" type="39" required="true" />
+    <attribute uri="0" local="10" type="48" />
+    <attribute uri="0" local="11" type="39" required="true" />
+    <attribute uri="0" local="12" type="39" required="true" />
+    <attribute uri="0" local="13" type="39" required="true" />
+    <attribute uri="0" local="14" type="39" required="true" />
+  </attributes>
+  <types>
+    <type>
+      <attributes>0 5 9 11 12</attributes>
+      <content>
+        <state>
+          <ch type="39" next="1" />
+        </state>
+        <state>
+          <se element="1" next="2" />
+        </state>
+        <state>
+          <ch type="39" next="3" />
+        </state>
+        <state>
+          <se element="2" next="4" />
+        </state>
+        <state>
+          <ch type="39" next="5" />
+        </state>
+        <state>
+          <se element="2" next="6" />
+        </state>
+        <state>
+          <ch type="39" next="7" />
+        </state>
+        <state>
+          <ee />
+        </state>
+      </content>
+    </type>
+    <type>
+      <attributes>6</attributes>
+      <scalar type="39" />
+    </type>
+    <type>
+      <attributes>6 10</attributes>
+      <content>
+        <state>
+          <se element="3" />
+          <se element="4" />
+          <ee />
+          <ch type="39" />
+        </state>
+      </content>
+    </type>
+    <type>
+      <attributes>1 8</attributes>
+      <empty />
+    </type>
+    <type>
+      <attributes>2 3 4 7 13 14</attributes>
+      <content>
+        <state>
+          <se element="5" next="1" />
+        </state>
+        <state>
+          <se element="5" next="2" />
+        </state>
+        <state>
+          <ee />
+        </state>
+      </content>
+    </type>
+    <type>
+      <attributes>1</attributes>
+      <scalar type="39" />
+    </type>
+  </types>
+  <elements>
+    <element uri="4" local="2" type="46" />
+    <element uri="4" local="4" type="47" />
+    <element uri="4" local="0" type="48" />
+    <element uri="4" local="1" type="49" />
+    <element uri="4" local="3" type="50" />
+    <element uri="4" local="5" type="51" />
+  </elements>
+  <global>0</global>
+</grammars>

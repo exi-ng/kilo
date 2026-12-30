@@ -1,7 +1,7 @@
 """EXIG documents: grammars as XML, and so as EXI.
 
 The format is described in EXIG.md of https://github.com/cor-dance/exi.
-Kilo adds draft 2, whose schema is schemas/exig-2.xsd.
+Kilo uses schemas/exig-2.xsd for EXIG 2. The file ID versions the bootstrap.
 
 Every grammar Kilo has starts here, its own ones too: grammars/*.xml are
 EXIG documents. grammars/exig-2.xml describes EXIG documents themselves.
@@ -15,13 +15,13 @@ from importlib import resources
 from . import datatypes as dt
 from .grammar import AT, SE, Element, Grammars, Production, State, Type
 from .names import XSD, XSD_TYPES, Event, QName
-from .pieces import Number, Pieces, PieceState
+from .pieces import Number, Pieces, PieceState, Tokens
 from .tables import SCHEMA
 from .xmltext import read_xml
 
 DRAFT_1 = "urn:exig:draft-1"
-DRAFT_2 = "urn:exig:draft-2"
-UNION_ID = "urn:exig:draft-2:union-1"
+DRAFT_2 = "urn:exig:draft-2"  # XML namespace
+SCHEMA_ID = "urn:exig:draft-3"  # binary grammar file
 
 # Local resource limits, independent of the wire format.
 MAX_TYPE_DEPTH = 64
@@ -191,7 +191,7 @@ class _Builder:
             attributes={self.name(n): self.simple[n.number("type")]
                         for n in attributes},
             document=events, elements=self.elements,
-            has_union=any(n.tag == "union" for n in nodes),
+            requires_exi2=any(n.tag == "union" or n.true("tokens") for n in nodes),
             requires_xsd11=any(n.tag in dt.XSD11_EXTRA for n in nodes))
 
     def builtin_types(self):
@@ -269,13 +269,20 @@ class _Builder:
             case "number":
                 return Number(node.number("places"), node.true("signed"))
             case "pieces":
+                if "tokens" in node.attributes and not node.true("tokens"):
+                    raise ValueError("omit tokens for ordinary pieces")
                 states = [PieceState() for _ in node]
                 for state, n in zip(states, node):
                     for p in n:
-                        to = states[p.number("next")] \
-                            if "next" in p.attributes else state
+                        to = state
+                        if "next" in p.attributes:
+                            index = p.number("next")
+                            if not 0 <= index < len(states):
+                                raise ValueError("invalid piece state reference")
+                            to = states[index]
                         state.productions.append(self.piece(p, to))
-                return Pieces(states, node.true("exact"))
+                cls = Tokens if node.true("tokens") else Pieces
+                return cls(states, node.true("exact"))
             case "enumeration":
                 return dt.Enumeration([v.text for v in node],
                                       self.simple[node.number("base")])
