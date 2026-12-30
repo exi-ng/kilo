@@ -55,8 +55,13 @@ class SharedSVG(unittest.TestCase):
         # A string wildcard alone could pass round trips. Check the typed choices too.
         attrs = {p.name.local: p.type for p in self.grammar.elements[0].type.start.productions
                  if p.event == "AT" and p.name}
-        path = attrs["d"].parse("M10-5 L 2.5 20Z")
+        path = attrs["d"].parse("M10-5 L 2.5 20Z")[1]
         self.assertEqual(sum(isinstance(t, Number) for _, _, t, _ in path), 4)
+        # Numbers with too many places go as text, not through the wildcard.
+        for attr, typed, text in (("d", "M10-5 L 2.5 20Z", "M0.12345678 0"),
+                                  ("viewBox", "0 0 64 64", "0 0 0.12345678 1")):
+            self.assertEqual(attrs[attr].parse(typed)[0], 0)
+            self.assertEqual(attrs[attr].parse(text)[0], 1)
         self.assertEqual(attrs["points"].parse("1,2 3,4")[0], 0)
         self.assertEqual(attrs["points"].parse("1 2 3 4")[0], 1)
         for attr in ("fill", "stroke", "color", "stop-color", "flood-color", "lighting-color"):

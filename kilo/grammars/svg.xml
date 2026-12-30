@@ -66,11 +66,13 @@
       <state><end/></state>
     </pieces>
     <union><member type="52"/><member type="39"/></union>
+    <!-- 54. Path data and view boxes, or text when a number has too many places. -->
+    <union><member type="48"/><member type="39"/></union>
   </simpleTypes>
   <elementSets><set>0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18</set></elementSets>
   <attributes>
     <attribute uri="0" local="0" type="53"/>
-    <attribute uri="0" local="1" type="48"/>
+    <attribute uri="0" local="1" type="54"/>
     <attribute uri="0" local="2" type="53"/>
     <attribute uri="0" local="3" type="53"/>
     <attribute uri="0" local="4" type="51"/>
@@ -80,7 +82,7 @@
     <attribute uri="0" local="10" type="53"/>
     <attribute uri="0" local="11" type="53"/>
     <attribute uri="0" local="13" type="51"/>
-    <attribute uri="0" local="14" type="48"/>
+    <attribute uri="0" local="14" type="54"/>
   </attributes>
   <types>
     <type>

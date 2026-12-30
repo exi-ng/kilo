@@ -289,9 +289,9 @@ other elements and attributes. Strict encoding checks this grammar, which
 does not validate SVG syntax or parse CSS inside `style`.
 
 For a single small drawing the inline grammar can cost more than learning.
-With `trim=True` and strict encoding the logo takes 1,172 bytes including
+With `trim=True` and strict encoding the logo takes 1,175 bytes including
 the shared grammar, versus 683 learned. On the 90 files selected below,
-one stream with one shared grammar took 102,018 bytes versus 104,210 with
+one stream with one shared grammar took 102,067 bytes versus 104,210 with
 one learned grammar per document in the same stream format. To reproduce,
 use the sorted file list below with the writer above and pass `trim=True`
 to `read_xml`. For the comparison, call `writer.grammar(learn(events))`

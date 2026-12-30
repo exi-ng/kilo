@@ -8,9 +8,9 @@ Entries describe Kilo's proposals, which may change before standardization.
 [svg.xml](kilo/grammars/svg.xml) uses the existing draft 3 bootstrap, exact
 pieces, delimited tokens and ordered unions. No codec or framing changes.
 The grammar is an ordinary stream item with a stream-local number. Readers
-need no SVG-specific dispatch. For digest references cache the 632-byte
+need no SVG-specific dispatch. For digest references cache the 635-byte
 result of `encode_exig(exig.shipped("svg"))`, whose SHA-256 is
-`f4e6ed918792034a045d75954d6ac213e41283d2e155ab529ceff4c5bdb1d105`.
+`af660aeffb53c5b3345271d401187d9931a94b7c65e788a0b95e96392a8a131c`.
 
 [Regression tests](tests/test_svg.py) reuse that grammar inline and by
 digest across the logo, path fixture and a mixed drawing, with both
