@@ -255,12 +255,45 @@ class Decoder(State):
         return Event(p.event, name, value, prefix)
 
 
+class Composition:
+    """Writer-local routes from global element names to fragment grammars."""
+
+    def __init__(self, registry, numbers):
+        self.registry = registry
+        self.routes = {}
+        for number in numbers:
+            if not 0 < number < len(registry):
+                raise ValueError("expected a declared extension grammar")
+            for element in registry[number].globals:
+                previous = self.routes.setdefault(element.name, number)
+                if previous != number:
+                    raise ValueError(f"ambiguous extension {element.name} in grammars "
+                                     f"{previous} and {number}")
+
+    def __bool__(self):
+        return bool(self.routes)
+
+
 class Encoder(State):
     def __init__(self, out, grammars, options):
         super().__init__(grammars, options)
         self.out = out
         self.extensions = {}
+        self.number = 0
         self.tag = []  # the NS and AT events of an open start tag
+
+    def extension(self, event):
+        if isinstance(self.extensions, Composition):
+            number = self.extensions.routes.get(event.name)
+            if number is None or number == self.number:
+                return None
+            # A declared child wins even if the state also offers a wildcard.
+            found = self.find(event)
+            if found and found[0].name != event.name:
+                return number
+        elif event.name in self.extensions and self.find(Event("FR")):
+            return self.extensions[event.name]
+        return None
 
     def write(self, events, embedded=False):
         events = iter(events)
@@ -269,12 +302,13 @@ class Encoder(State):
                 self.tag.append(event)
             else:
                 self.end_tag()
-                if (self.frames and event.kind == "SE" and event.name in self.extensions
-                        and self.find(Event("FR"))):
-                    number = self.extensions[event.name]
+                number = (self.extension(event) if self.extensions and self.frames
+                          and event.kind == "SE" else None)
+                if number is not None:
                     self.event(Event("FR"))
                     self.out.uint(number)
                     child = self.inner(number, self.out)
+                    child.number = number
                     child.extensions = self.extensions
                     self.enter_fragment(event.name)
                     child.event(event)

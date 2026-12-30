@@ -121,7 +121,6 @@ This example uses the small XMPP schemas in `tests/preview`.
 ```python
 from pathlib import Path
 from kilo import Options, read_xml, write_xml
-from kilo.names import QName
 from kilo.preview import StreamReader, StreamWriter
 
 wire = bytearray()
@@ -129,10 +128,12 @@ writer = StreamWriter(wire.extend)
 fixtures = Path("tests/preview")
 client = writer.grammar((fixtures / "client.exig").read_bytes())
 receipts = writer.grammar((fixtures / "receipts.exig").read_bytes())
-extensions = {QName("urn:xmpp:receipts", "request"): receipts}
+states = writer.grammar((fixtures / "states.exig").read_bytes())
+extensions = writer.compose(receipts, states)
 for text in ("Hello", "Goodbye"):
     stanza = (f'<message xmlns="jabber:client"><body>{text}</body>'
-              '<request xmlns="urn:xmpp:receipts"/></message>')
+              '<request xmlns="urn:xmpp:receipts"/>'
+              '<active xmlns="http://jabber.org/protocol/chatstates"/></message>')
     writer.document(read_xml(stanza.encode()), client, Options(strict=True),
                     extensions=extensions)
 
@@ -141,6 +142,33 @@ for doc in reader.feed(wire):
     print(write_xml(doc.events))
 reader.finish()
 ```
+
+`writer.compose(*numbers)` builds a reusable set of routes for this writer.
+Pass declared, nonzero grammar numbers. Each grammar contributes its global
+element names, matched by namespace URI and local name. A matching wildcard
+can switch grammars at any nesting depth. The document root, named child
+productions and children already using the target grammar stay in place.
+Unmatched children follow the ordinary grammar rules.
+
+If two grammars claim the same global name, composition raises `ValueError`.
+To choose individual routes, pass an explicit map such as
+`extensions={QName("urn:xmpp:receipts", "request"): receipts}` with
+`QName` from `kilo.names`. Both APIs use the existing embed option and
+fragment events. Readers need no routing configuration.
+
+For SVG inside XHTML, declare the host grammar with an element wildcard
+where SVG is allowed. Given its number `xhtml` and the XML source `page`:
+
+```python
+from kilo import exig
+
+svg = writer.grammar(exig.shipped("svg"))
+writer.document(read_xml(page), xhtml, Options(strict=True),
+                extensions=writer.compose(svg))
+```
+
+The [composition tests](tests/test_composition.py) use a small XHTML
+grammar and the exi-ng logo, then check that typed coordinates survive.
 
 The writer calls its sink once for the version and once per item. The reader accepts
 arbitrary chunks. Call `finish()` at EOF to detect truncation. Each document is
