@@ -6,7 +6,7 @@ from typing import NamedTuple
 
 from . import exig
 from .bits import BitReader, BitWriter, ByteReader, ByteWriter
-from .codec import Decoder, Encoder, MissingGrammar, decode_body, encode_body
+from .codec import Composition, Decoder, Encoder, MissingGrammar, decode_body, encode_body
 from .grammar import Grammars
 from .header import (DOCUMENT, DOCUMENT_MASK, FINAL, GRAMMAR_DIGEST,
                      GRAMMAR_INLINE, ITEM_OPTIONS, LENGTH, PADDING, SKIPPABLE,
@@ -60,9 +60,15 @@ class StreamWriter:
         self.grammars.append(grammar)
         return len(self.grammars) - 1
 
+    def compose(self, *numbers):
+        """Route wildcard children by global QName in the selected grammars."""
+        return Composition(self.grammars, numbers)
+
     def document(self, events, grammar=0, options=Options(), *, length=True,
                  extensions=None):
-        """Map extension element QNames to grammar numbers at wildcards."""
+        """Accept a composition or a map of extension QNames to grammar numbers."""
+        if isinstance(extensions, Composition) and extensions.registry is not self.grammars:
+            raise ValueError("composition belongs to another writer")
         options = document_options(events, options)
         _check(options)
         if not 0 <= grammar < len(self.grammars):
@@ -82,6 +88,7 @@ class StreamWriter:
         encoder = Encoder(body, self.grammars[grammar], options)
         if extensions:
             encoder.registry = self.grammars
+            encoder.number = grammar
             encoder.extensions = extensions
         encoder.write(events)
         body.align()

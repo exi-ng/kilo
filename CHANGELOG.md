@@ -3,6 +3,15 @@
 This tracks experimental Kilo wire decisions for other implementations.
 Entries describe Kilo's proposals, which may change before standardization.
 
+## Unreleased — grammar composition
+
+`StreamWriter.compose(*numbers)` routes wildcard children to previously
+declared grammars by global QName. The writer emits the same embed option,
+FR events and grammar numbers as explicit routes. No new wire fields,
+grammar declarations or reader changes are required. Regression tests
+compare both encodings for SVG inside XHTML and XMPP receipts alongside
+chat states.
+
 ## Unreleased — typed text API
 
 Kilo readers accept `typed=True` to expose scalar values, nested parts and
