@@ -90,9 +90,11 @@ class Connection:
         self.reader = StreamReader()
         self._failed = False
 
-    def authenticated(self):
+    def authenticated(self, mechanism):
         """Switch both directions once, immediately after SASL success."""
         if getattr(self.ws, "protocol", None) == SHARED and self.writer._seed is None:
+            if mechanism != "SCRAM-SHA-256":
+                raise ProtocolError("shared dictionaries require SCRAM-SHA-256")
             self.writer._seed = _Dictionary()
             self.reader._seed = _Dictionary()
 

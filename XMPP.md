@@ -106,7 +106,9 @@ MIX offers experimental `xmpp-exi2-shared-v1` first. The probe and the
 `xmpp-exi2` fallback retain the original profile above. A server must
 implement both directions before selecting the new token.
 
-Through SASL success inclusive, use fresh tables. Immediately afterward
+Select this profile only when SCRAM-SHA-256 is available. PLAIN is
+forbidden. Through SASL success inclusive, use fresh tables. The client
+must verify the SCRAM server signature before switching. Immediately afterward
 start two independent empty dictionaries per socket, one per direction.
 Keep them across the XMPP restart. Each has two ordered lists, initially
 empty. There is no reset message, timer or stanza counter.

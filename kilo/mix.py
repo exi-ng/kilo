@@ -4,6 +4,7 @@ import argparse
 import asyncio
 import base64
 import getpass
+import hmac
 import json
 import os
 import sys
@@ -19,6 +20,7 @@ except ModuleNotFoundError:
         sys.exit("Install the optional client dependency with python3 -m pip install aiohttp")
     raise
 
+from . import scram
 from .xmpp import Connection, FRAMING, PROTOCOL, SHARED, ProtocolError
 
 ENDPOINT = "wss://swarm.im/xmpp-websocket"
@@ -245,6 +247,54 @@ class Mix:
         return message
 
 
+async def _sasl_reply(conn):
+    reply = _xml(await conn.receive())
+    if reply.find(f"{{{SASL}}}temporary-auth-failure") is not None:
+        raise ProtocolError("login service unavailable")
+    if reply.tag not in (f"{{{SASL}}}challenge", f"{{{SASL}}}success") or len(reply):
+        raise AuthenticationError("authentication failed")
+    return reply
+
+
+async def _authenticate(conn, offered, user, password):
+    if "SCRAM-SHA-256" in offered:
+        mechanism = "SCRAM-SHA-256"
+        try:
+            bare = scram.first(user, password)
+            data = base64.b64encode(b"n,," + bare).decode()
+            await conn.send(f'<auth xmlns="{SASL}" mechanism="{mechanism}">{data}</auth>')
+            reply = await _sasl_reply(conn)
+            if reply.tag != f"{{{SASL}}}challenge" or len(reply.text or "") > 8192:
+                raise AuthenticationError("expected SCRAM challenge")
+            challenge = base64.b64decode(reply.text or "", validate=True)
+            final, expected = await asyncio.to_thread(scram.proof, bare, password, challenge)
+            data = base64.b64encode(final).decode()
+            await conn.send(f'<response xmlns="{SASL}">{data}</response>')
+            reply = await _sasl_reply(conn)
+            verifier = base64.b64decode(reply.text or "", validate=True)
+            if not hmac.compare_digest(verifier, expected):
+                raise AuthenticationError("invalid SCRAM server signature")
+            if reply.tag == f"{{{SASL}}}challenge":
+                await conn.send(f'<response xmlns="{SASL}"/>')
+                reply = await _sasl_reply(conn)
+                if reply.text:
+                    raise AuthenticationError("unexpected SCRAM data")
+        except ValueError:
+            raise AuthenticationError("invalid SCRAM exchange or unsupported credentials") from None
+    elif getattr(conn.ws, "protocol", None) == SHARED:
+        raise AuthenticationError("shared dictionaries require SCRAM-SHA-256")
+    elif "PLAIN" in offered:
+        mechanism = "PLAIN"
+        data = base64.b64encode(f"\0{user}\0{password}".encode()).decode()
+        await conn.send(f'<auth xmlns="{SASL}" mechanism="PLAIN">{data}</auth>')
+        reply = await _sasl_reply(conn)
+    else:
+        raise AuthenticationError("no supported SASL mechanism")
+    if reply.tag != f"{{{SASL}}}success":
+        raise AuthenticationError("authentication failed")
+    conn.authenticated(mechanism)
+
+
 @asynccontextmanager
 async def _session(conn, jid, password, timeout, resource="kilo"):
     jid = jid.lower()
@@ -254,16 +304,7 @@ async def _session(conn, jid, password, timeout, resource="kilo"):
     async with asyncio.timeout(timeout):
         _, features = await conn.open(domain)
         mechanisms = _xml(features).findall(f"{{{SASL}}}mechanisms/{{{SASL}}}mechanism")
-        if not any(m.text == "PLAIN" for m in mechanisms):
-            raise ProtocolError("PLAIN unavailable")
-        data = base64.b64encode(f"\0{user}\0{password}".encode()).decode()
-        await conn.send(f'<auth xmlns="{SASL}" mechanism="PLAIN">{data}</auth>')
-        reply = _xml(await conn.receive())
-        if reply.find(f"{{{SASL}}}temporary-auth-failure") is not None:
-            raise ProtocolError("login service unavailable")
-        if reply.tag != f"{{{SASL}}}success":
-            raise AuthenticationError("authentication failed")
-        conn.authenticated()
+        await _authenticate(conn, {m.text for m in mechanisms}, user, password)
         _, features = await conn.open(domain)
         if _xml(features).find(f"{{{BIND}}}bind") is None:
             raise ProtocolError("missing resource binding")

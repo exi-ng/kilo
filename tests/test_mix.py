@@ -3,6 +3,7 @@
 import asyncio
 import base64
 import unittest
+from unittest.mock import patch
 from types import SimpleNamespace
 from xml.etree import ElementTree as ET
 
@@ -20,7 +21,18 @@ ACCOUNT = "agent@swarm.im"
 ROOM = "dev@dev.swarm.im"
 
 
+# RFC 7677 section 3
+NONCE = "rOprNGfwEbeRWgbNEkqO"
+COMBINED = NONCE + "%hvYDpWUa2RaTCAfuxFIlj)hNlF$k0"
+CHALLENGE = f"r={COMBINED},s=W22ZaJ0SNY7soEsUEjb6gQ==,i=4096"
+VERIFIER = "v=6rriTRBi23WpRR/wtup+mMhUZUn/dB5nLTJRsjl95G4="
+
+
 class Peer:
+    challenge = None
+    verifier = VERIFIER
+    extra_round = False
+
     def __init__(self):
         self.reader = StreamReader()
         self.data = bytearray()
@@ -53,17 +65,36 @@ class Peer:
         if tag == "open":
             self.reply(f'<open xmlns="{FRAMING}" from="swarm.im" version="1.0" id="s"/>')
             auth = f'<mechanisms xmlns="{SASL}"><mechanism>PLAIN</mechanism></mechanisms>'
+            if self.challenge:
+                auth = auth.replace("</mechanisms>", "<mechanism>SCRAM-SHA-256</mechanism></mechanisms>")
             features = auth if len(self.seen) == 1 else f'<bind xmlns="{BIND}"/>'
             self.reply(f'<features xmlns="{STREAMS}">{features}</features>')
+        elif tag == "auth" and self.challenge:
+            assert stanza.get("mechanism") == "SCRAM-SHA-256"
+            assert base64.b64decode(stanza.text).decode() == f"n,,n=user,r={NONCE}"
+            data = base64.b64encode(self.challenge.encode()).decode()
+            self.reply(f'<challenge xmlns="{SASL}">{data}</challenge>')
+        elif tag == "response":
+            if stanza.text:
+                assert base64.b64decode(stanza.text).decode() == (
+                    f"c=biws,r={COMBINED},p=dHzbZapWIk4jUhN+Ute9ytag9zjfMHgsqmmiz7AndVQ=")
+                data = base64.b64encode(self.verifier.encode()).decode()
+                if self.extra_round:
+                    self.reply(f'<challenge xmlns="{SASL}">{data}</challenge>')
+                    return
+            else:
+                assert self.extra_round
+                data = ""
+            self.reply(f'<success xmlns="{SASL}">{data}</success>')
+            if getattr(self, "protocol", None) == SHARED:
+                self.reader._seed = _Dictionary()
+                self.writer._seed = _Dictionary()
         elif tag == "auth":
             assert base64.b64decode(stanza.text) == b"\0agent\0test"
             if self.failure:
                 self.reply(f'<failure xmlns="{SASL}"><{self.failure}/></failure>')
             else:
                 self.reply(f'<success xmlns="{SASL}"/>')
-                if getattr(self, "protocol", None) == SHARED:
-                    self.reader._seed = _Dictionary()
-                    self.writer._seed = _Dictionary()
         elif tag == "close":
             self.reply(f'<close xmlns="{FRAMING}"/>')
         elif tag == "message":
@@ -111,15 +142,49 @@ class Peer:
 
 
 class Agent(unittest.IsolatedAsyncioTestCase):
-    async def test_negotiated_session(self):
+    @patch("kilo.scram.secrets.token_urlsafe", return_value=NONCE)
+    async def test_negotiated_session(self, nonce):
         peer = Peer()
         peer.protocol = SHARED
+        peer.challenge = CHALLENGE
+        peer.bound = "user@swarm.im/kilo"
         conn = Connection(peer)
-        async with _session(conn, ACCOUNT, "test", 2) as client:
+        async with _session(conn, "user@swarm.im", "pencil", 2) as client:
             await client.keepalive()
             self.assertEqual(await client.channels(), [ROOM])
             self.assertEqual(list(conn.writer._seed.values), list(peer.reader._seed.values))
             self.assertEqual(list(conn.reader._seed.names), list(peer.writer._seed.names))
+
+    @patch("kilo.scram.secrets.token_urlsafe", return_value=NONCE)
+    async def test_legacy_prefers_scram_and_accepts_final_challenge(self, nonce):
+        peer = Peer()
+        peer.challenge = CHALLENGE
+        peer.extra_round = True
+        peer.bound = "user@swarm.im/kilo"
+        conn = Connection(peer)
+        async with _session(conn, "user@swarm.im", "pencil", 2):
+            self.assertIsNone(conn.writer._seed)
+            self.assertEqual(peer.seen.count("response"), 2)
+
+    @patch("kilo.scram.secrets.token_urlsafe", return_value=NONCE)
+    async def test_shared_auth_fails_closed(self, nonce):
+        for challenge in (None, CHALLENGE.replace(NONCE, "wrong"),
+                          CHALLENGE.replace("4096", "1"), CHALLENGE.replace("4096", "1000001"),
+                          "malformed", CHALLENGE):
+            with self.subTest(challenge=challenge):
+                peer = Peer()
+                peer.protocol = SHARED
+                peer.challenge = challenge
+                peer.verifier = "v=wrong"
+                conn = Connection(peer)
+                with self.assertRaises(AuthenticationError):
+                    async with _session(conn, "user@swarm.im", "pencil", 2):
+                        self.fail("unexpected login")
+                self.assertEqual(peer.seen.count("auth"), int(bool(challenge)))
+                self.assertIsNone(conn.writer._seed)
+                self.assertIsNone(conn.reader._seed)
+                with self.assertRaises(ProtocolError):
+                    conn.authenticated("PLAIN")
 
     async def test_receiver_binding_and_keepalive(self):
         peer = Peer()
@@ -286,11 +351,11 @@ class SharedTables(unittest.IsolatedAsyncioTestCase):
         return self.frames[-1]
 
     async def test_login_and_reuse(self):
-        auth = f'<auth xmlns="{SASL}" mechanism="PLAIN">dummy</auth>'
+        auth = f'<auth xmlns="{SASL}" mechanism="SCRAM-SHA-256">dummy</auth>'
         await self.exchange(auth)
         self.assertEqual(await self.exchange(auth), self.frames[0][1:])
-        self.tx.authenticated()
-        self.rx.authenticated()
+        self.tx.authenticated("SCRAM-SHA-256")
+        self.rx.authenticated("SCRAM-SHA-256")
         self.assertFalse(self.tx.writer._seed.values)
         msg = (f'<message xmlns="{CLIENT}" to="{ROOM}" type="groupchat" id="unique">'
                '<body>private</body><x xmlns="unknown" to="nested"/></message>')
@@ -304,8 +369,8 @@ class SharedTables(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await self.exchange(msg), second)
 
     async def test_bounded_churn(self):
-        self.tx.authenticated()
-        self.rx.authenticated()
+        self.tx.authenticated("SCRAM-SHA-256")
+        self.rx.authenticated("SCRAM-SHA-256")
         for i in range(265):
             await self.exchange(f'<iq xmlns="{CLIENT}" to="u{i}" type="get"><x{i}/></iq>')
         for seed in (self.tx.writer._seed, self.rx.reader._seed):
@@ -315,7 +380,7 @@ class SharedTables(unittest.IsolatedAsyncioTestCase):
             self.assertIn("get", seed.values)
 
     async def test_uncertain_delivery(self):
-        self.tx.authenticated()
+        self.tx.authenticated("SCRAM-SHA-256")
         async def cancelled(data):
             raise asyncio.CancelledError
         self.ws.send_bytes = cancelled

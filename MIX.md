@@ -21,8 +21,14 @@ Replace the example JID with a dedicated Swarm account. The probe is
 unauthenticated. The MIX command prompts for a password at a terminal.
 For unattended use, inject `KILO_PASSWORD` into the process environment
 from a secret manager. Keep credentials out of chat, arguments and logs.
-The client uses SASL PLAIN only over certificate-verified WSS to the fixed
-Swarm endpoint. It refuses redirects. After authentication it reopens XMPP
+The client prefers [SCRAM-SHA-256](https://www.rfc-editor.org/rfc/rfc7677)
+over certificate-verified WSS to the fixed Swarm endpoint. It refuses redirects.
+Shared dictionaries require SCRAM. A PLAIN-only server must select legacy
+`xmpp-exi2`. Kilo never retries a failed SCRAM exchange with PLAIN.
+
+This initial SCRAM profile supports printable ASCII service credentials,
+4096 through 1,000,000 iterations, and no optional SCRAM extensions.
+It verifies the server signature before enabling either dictionary. After authentication it reopens XMPP
 on the same EXI streams and binds a resource. It does not register accounts.
 
 ## Commands

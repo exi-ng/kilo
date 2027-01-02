@@ -7,7 +7,9 @@ Entries describe Kilo's proposals, which may change before standardization.
 
 MIX offers [`xmpp-exi2-shared-v1`](XMPP.md#shared-dictionaries) before
 `xmpp-exi2`. Only the new subprotocol changes post-SASL string table
-initialization. EXI item framing and standalone documents are unchanged.
+initialization. Shared sessions now require SCRAM-SHA-256 with a verified
+server signature. Legacy sessions prefer SCRAM and allow PLAIN only when
+SCRAM-SHA-256 is absent. EXI item framing and standalone documents are unchanged.
 
 ## Unreleased — grammar composition
 
