@@ -21,6 +21,7 @@ from .names import QName
 from .preview import StreamReader, StreamWriter
 
 PROTOCOL = "xmpp-exi2"
+SHARED = "xmpp-exi2-shared-v1"
 FRAMING = "urn:ietf:params:xml:ns:xmpp-framing"
 STREAMS = "http://etherx.jabber.org/streams"
 OPEN = QName(FRAMING, "open")
@@ -32,6 +33,52 @@ class ProtocolError(Exception):
     """The peer did not follow the connection profile."""
 
 
+class _Dictionary:
+    """Bounded, directional seed for the next grammar-0 document."""
+
+    namespaces = {"", "jabber:client", "urn:xmpp:mix:core:1", "urn:xmpp:ping",
+                  "urn:xmpp:receipts", "http://jabber.org/protocol/chatstates",
+                  "http://jabber.org/protocol/disco#items", "http://jabber.org/protocol/pubsub"}
+
+    def __init__(self):
+        self.names = {}
+        self.values = {}
+
+    @staticmethod
+    def _remember(entries, key, value):
+        entries.pop(key, None)
+        entries[key] = value
+        if len(entries) > 256:
+            del entries[next(iter(entries))]
+
+    def learn(self, events):
+        if events[0].name not in (QName("jabber:client", "message"),
+                                  QName("jabber:client", "presence"),
+                                  QName("jabber:client", "iq")):
+            return
+        root = True
+        for event in events[1:]:
+            if event.kind not in ("NS", "AT"):
+                root = False
+            elif (root and event.kind == "AT" and not event.name.uri
+                  and event.name.local in ("from", "to", "type")
+                  and 0 < len(event.value) <= 64):
+                self._remember(self.values, event.value, event.name)
+        for event in events:
+            if (event.kind in ("SE", "AT") and event.name.uri in self.namespaces
+                    and len(event.name.local) <= 64):
+                self._remember(self.names, event.name, None)
+
+    def populate(self, tables):
+        for uri, local in self.names:
+            if uri not in tables.locals:
+                tables.add_uri(uri)
+            if local not in tables.locals[uri]:
+                tables.locals[uri].append(local)
+        for text, name in self.values.items():
+            tables.add_value(name, text)
+
+
 class Connection:
     """One EXI stream per direction. Each message contains one document."""
 
@@ -41,6 +88,13 @@ class Connection:
         self.out = bytearray()
         self.writer = StreamWriter(self.out.extend)
         self.reader = StreamReader()
+        self._failed = False
+
+    def authenticated(self):
+        """Switch both directions once, immediately after SASL success."""
+        if getattr(self.ws, "protocol", None) == SHARED and self.writer._seed is None:
+            self.writer._seed = _Dictionary()
+            self.reader._seed = _Dictionary()
 
     async def send(self, xml):
         try:
@@ -48,11 +102,19 @@ class Connection:
         except (ExpatError, UnicodeError) as error:
             raise ValueError("invalid XML 1.0 stanza") from error
         async with self._sending:
+            if self._failed:
+                raise ProtocolError("shared dictionary out of sync")
             self.writer.document(events)
             # The socket may accept the bytes before cancellation reaches us.
             data = bytes(self.out)
             self.out.clear()
+            if self.writer._seed is None:
+                return await self.ws.send_bytes(data)
+            # A cancelled write leaves delivery uncertain. Require reconnect.
+            self._failed = True
             await self.ws.send_bytes(data)
+            self.writer._seed.learn(events)
+            self._failed = False
 
     async def open(self, domain):
         await self.send(f'<open xmlns="{FRAMING}" to={quoteattr(domain)} '
@@ -95,6 +157,8 @@ class Connection:
         if len(docs) != 1:
             raise ProtocolError("expected one document per WebSocket message")
         events = docs[0].events
+        if self.reader._seed is not None:
+            self.reader._seed.learn(events)
         root = events[0].name
         if expected is not None and root != expected:
             raise ProtocolError(f"expected {expected}, got {root}")

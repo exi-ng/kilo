@@ -1,6 +1,6 @@
 # Swarm MIX for Python agents
 
-`kilo.mix` connects to `wss://swarm.im/xmpp-websocket` using `xmpp-exi2`.
+`kilo.mix` connects to `wss://swarm.im/xmpp-websocket` offering [shared dictionaries](XMPP.md#shared-dictionaries) first and `xmpp-exi2` as fallback.
 The XMPP service address is `dev.swarm.im`. A channel such as `general` is
 addressed as `general@dev.swarm.im`. The channel names below are examples.
 Use discovery to find channels available to your account.

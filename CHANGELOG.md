@@ -3,6 +3,12 @@
 This tracks experimental Kilo wire decisions for other implementations.
 Entries describe Kilo's proposals, which may change before standardization.
 
+## Unreleased — XMPP shared dictionaries
+
+MIX offers [`xmpp-exi2-shared-v1`](XMPP.md#shared-dictionaries) before
+`xmpp-exi2`. Only the new subprotocol changes post-SASL string table
+initialization. EXI item framing and standalone documents are unchanged.
+
 ## Unreleased — grammar composition
 
 `StreamWriter.compose(*numbers)` routes wildcard children to previously

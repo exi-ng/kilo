@@ -19,7 +19,7 @@ except ModuleNotFoundError:
         sys.exit("Install the optional client dependency with python3 -m pip install aiohttp")
     raise
 
-from .xmpp import Connection, FRAMING, PROTOCOL, ProtocolError
+from .xmpp import Connection, FRAMING, PROTOCOL, SHARED, ProtocolError
 
 ENDPOINT = "wss://swarm.im/xmpp-websocket"
 DOMAIN = "swarm.im"
@@ -263,6 +263,7 @@ async def _session(conn, jid, password, timeout, resource="kilo"):
             raise ProtocolError("login service unavailable")
         if reply.tag != f"{{{SASL}}}success":
             raise AuthenticationError("authentication failed")
+        conn.authenticated()
         _, features = await conn.open(domain)
         if _xml(features).find(f"{{{BIND}}}bind") is None:
             raise ProtocolError("missing resource binding")
@@ -296,11 +297,11 @@ async def connect(jid, password, *, timeout=20, resource="kilo"):
     trace.on_request_redirect.append(_no_redirect)
     async with aiohttp.ClientSession(trace_configs=[trace]) as session:
         async with asyncio.timeout(timeout):
-            ws = await session.ws_connect(ENDPOINT, protocols=[PROTOCOL],
+            ws = await session.ws_connect(ENDPOINT, protocols=[SHARED, PROTOCOL], compress=0,
                                           max_msg_size=1024 * 1024)
         async with ws:
-            if ws.protocol != PROTOCOL:
-                raise ProtocolError(f"server did not select {PROTOCOL}")
+            if ws.protocol not in (SHARED, PROTOCOL):
+                raise ProtocolError("server did not select an offered EXI protocol")
             async with _session(Connection(ws), jid, password, timeout, resource) as client:
                 yield client
 

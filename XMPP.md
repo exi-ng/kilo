@@ -99,3 +99,46 @@ print(write_xml(features))
 
 `probe` returns decoded events once the connection has closed. The test peer
 replays fixed Kilo vectors. Independent server interoperability remains to be tested.
+
+## Shared dictionaries
+
+MIX offers experimental `xmpp-exi2-shared-v1` first. The probe and the
+`xmpp-exi2` fallback retain the original profile above. A server must
+implement both directions before selecting the new token.
+
+Through SASL success inclusive, use fresh tables. Immediately afterward
+start two independent empty dictionaries per socket, one per direction.
+Keep them across the XMPP restart. Each has two ordered lists, initially
+empty. There is no reset message, timer or stanza counter.
+
+1. Before each document start with default grammar-0 tables. Walk the name
+   list oldest first, appending missing URIs and missing locals to their
+   respective partitions. Insert each retained value oldest first into
+   the global partition and its associated attribute's local partition.
+   Use ordinary document-local grammar learning and discard all working
+   tables after the item.
+2. Learn only from completed jabber:client message, presence and iq roots.
+   Visit start element and attribute names in wire order. Remember expanded
+   names with local parts up to 64 Unicode code points in these namespaces
+   (including the empty namespace).
+
+       (empty)
+       jabber:client
+       urn:xmpp:mix:core:1
+       urn:xmpp:ping
+       urn:xmpp:receipts
+       http://jabber.org/protocol/chatstates
+       http://jabber.org/protocol/disco#items
+       http://jabber.org/protocol/pubsub
+
+3. In root attribute order remember only unqualified from, to and type
+   values of 1–64 code points. Key by exact text, associating it with
+   the most recent qualifying attribute name. Never learn body text,
+   stanza IDs or nested attribute values.
+4. For either list, remove any previous occurrence of the key, append
+   the new entry and evict the oldest if over 256. Reconnect on decode
+   failure or uncertain delivery. Never skip a document.
+
+Treat routing metadata as shared within a direction. Any field can match
+a seeded global value, so equal strings may affect encoded lengths. Use
+the original profile where routing metadata must remain isolated.

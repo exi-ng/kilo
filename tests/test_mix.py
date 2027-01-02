@@ -14,7 +14,7 @@ except ModuleNotFoundError:
 from kilo import StreamReader, StreamWriter, read_xml, write_xml
 from kilo.mix import (BIND, CLIENT, CORE, DISCO, PUBSUB, SASL, SERVICE, AuthenticationError,
                       _error, _session)
-from kilo.xmpp import Connection, FRAMING, ProtocolError, STREAMS
+from kilo.xmpp import Connection, FRAMING, ProtocolError, STREAMS, SHARED, _Dictionary
 
 ACCOUNT = "agent@swarm.im"
 ROOM = "dev@dev.swarm.im"
@@ -32,7 +32,10 @@ class Peer:
         self.answers = asyncio.Queue()
 
     def reply(self, xml):
-        self.writer.document(read_xml(xml))
+        events = read_xml(xml)
+        self.writer.document(events)
+        if self.writer._seed is not None:
+            self.writer._seed.learn(events)
         self.queue.put_nowait(SimpleNamespace(type=aiohttp.WSMsgType.BINARY,
                                              data=bytes(self.data)))
         self.data.clear()
@@ -42,6 +45,8 @@ class Peer:
 
     async def send_bytes(self, data):
         doc, = self.reader.feed(data)
+        if self.reader._seed is not None:
+            self.reader._seed.learn(doc.events)
         stanza = ET.fromstring(write_xml(doc.events))
         tag = stanza.tag.split("}")[-1]
         self.seen.append(tag)
@@ -56,6 +61,9 @@ class Peer:
                 self.reply(f'<failure xmlns="{SASL}"><{self.failure}/></failure>')
             else:
                 self.reply(f'<success xmlns="{SASL}"/>')
+                if getattr(self, "protocol", None) == SHARED:
+                    self.reader._seed = _Dictionary()
+                    self.writer._seed = _Dictionary()
         elif tag == "close":
             self.reply(f'<close xmlns="{FRAMING}"/>')
         elif tag == "message":
@@ -103,6 +111,16 @@ class Peer:
 
 
 class Agent(unittest.IsolatedAsyncioTestCase):
+    async def test_negotiated_session(self):
+        peer = Peer()
+        peer.protocol = SHARED
+        conn = Connection(peer)
+        async with _session(conn, ACCOUNT, "test", 2) as client:
+            await client.keepalive()
+            self.assertEqual(await client.channels(), [ROOM])
+            self.assertEqual(list(conn.writer._seed.values), list(peer.reader._seed.values))
+            self.assertEqual(list(conn.reader._seed.names), list(peer.writer._seed.names))
+
     async def test_receiver_binding_and_keepalive(self):
         peer = Peer()
         async with _session(Connection(peer), ACCOUNT, "test", 2, "kilo-inbox") as client:
@@ -245,3 +263,63 @@ class ErrorTests(unittest.TestCase):
                 error = _error(ET.fromstring(f'<iq xmlns="{CLIENT}">{body}</iq>'))
                 self.assertEqual(error.condition, condition)
                 self.assertEqual(str(error), f"XMPP request failed: {condition}")
+
+
+class SharedTables(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.frames = []
+        queue = asyncio.Queue()
+
+        async def send(data):
+            self.frames.append(data)
+            queue.put_nowait(SimpleNamespace(type=aiohttp.WSMsgType.BINARY, data=data))
+
+        self.ws = SimpleNamespace(protocol=SHARED, send_bytes=send, receive=queue.get)
+        self.tx = Connection(self.ws)
+        self.rx = Connection(self.ws)
+
+    async def exchange(self, xml):
+        await self.tx.send(xml)
+        events = await self.rx.receive()
+        self.assertEqual([e[:3] for e in read_xml(xml) if e.kind != "NS"],
+                         [e[:3] for e in events])
+        return self.frames[-1]
+
+    async def test_login_and_reuse(self):
+        auth = f'<auth xmlns="{SASL}" mechanism="PLAIN">dummy</auth>'
+        await self.exchange(auth)
+        self.assertEqual(await self.exchange(auth), self.frames[0][1:])
+        self.tx.authenticated()
+        self.rx.authenticated()
+        self.assertFalse(self.tx.writer._seed.values)
+        msg = (f'<message xmlns="{CLIENT}" to="{ROOM}" type="groupchat" id="unique">'
+               '<body>private</body><x xmlns="unknown" to="nested"/></message>')
+        first = await self.exchange(msg)
+        second = await self.exchange(msg)
+        self.assertLess(len(second), len(first))
+        self.assertEqual(set(self.tx.writer._seed.values), {ROOM, "groupchat"})
+        self.assertFalse(self.tx.reader._seed.values)
+        self.assertFalse(self.rx.writer._seed.names)
+        for _ in range(260):
+            self.assertEqual(await self.exchange(msg), second)
+
+    async def test_bounded_churn(self):
+        self.tx.authenticated()
+        self.rx.authenticated()
+        for i in range(265):
+            await self.exchange(f'<iq xmlns="{CLIENT}" to="u{i}" type="get"><x{i}/></iq>')
+        for seed in (self.tx.writer._seed, self.rx.reader._seed):
+            self.assertEqual(len(seed.names), 256)
+            self.assertEqual(len(seed.values), 256)
+            self.assertNotIn("u0", seed.values)
+            self.assertIn("get", seed.values)
+
+    async def test_uncertain_delivery(self):
+        self.tx.authenticated()
+        async def cancelled(data):
+            raise asyncio.CancelledError
+        self.ws.send_bytes = cancelled
+        with self.assertRaises(asyncio.CancelledError):
+            await self.tx.send(f'<presence xmlns="{CLIENT}"/>')
+        with self.assertRaises(ProtocolError):
+            await self.tx.send(f'<presence xmlns="{CLIENT}"/>')

@@ -42,6 +42,8 @@ def _item(tag, data):
 
 
 class StreamWriter:
+    _seed = None  # Optional negotiated XMPP dictionary, copied into each body.
+
     def __init__(self, send):
         self.send = send
         self.grammars = [None]
@@ -86,6 +88,8 @@ class StreamWriter:
             tag |= ITEM_OPTIONS
         body = ByteWriter() if options.byte_aligned else out
         encoder = Encoder(body, self.grammars[grammar], options)
+        if self._seed is not None:
+            self._seed.populate(encoder.tables)
         if extensions:
             encoder.registry = self.grammars
             encoder.number = grammar
@@ -121,6 +125,8 @@ def _take(inp, size):
 
 
 class StreamReader:
+    _seed = None  # Optional negotiated XMPP dictionary, copied into each body.
+
     def __init__(self, cache=None, *, skip_missing=False, typed=False):
         self.typed = typed
         self.skip_missing = skip_missing
@@ -213,6 +219,8 @@ class StreamReader:
             raise MissingGrammar(f"missing grammar {number}")
         body = ByteReader(inp.octets, inp.position) if options.byte_aligned else inp
         decoder = Decoder(body, grammar, options, typed=self.typed)
+        if self._seed is not None:
+            self._seed.populate(decoder.tables)
         if embed:
             decoder.registry = self.grammars
         events = Events(decoder, options.xml11)
